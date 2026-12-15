@@ -301,7 +301,7 @@ need the extra step.
 python scripts/setup_media_kit_deps.py    # pre-fetch libmpv and ANGLE
 cd client
 flutter pub get
-flutter build windows --release --dart-define=PAVL_VERSION=0.2.4
+flutter build windows --release --dart-define=PAVL_VERSION=0.2.5
 ```
 
 `setup_media_kit_deps.py` downloads the libmpv and ANGLE prebuilt packages that media_kit needs into the
@@ -318,7 +318,7 @@ the flag does not break the build; the page just falls back to the default value
 ```
 cd client
 flutter pub get
-flutter build macos --release --dart-define=PAVL_VERSION=0.2.4
+flutter build macos --release --dart-define=PAVL_VERSION=0.2.5
 ```
 
 On macOS the libmpv frameworks are fetched by `media_kit_libs_macos_video` during `pod install`, so no
@@ -399,6 +399,9 @@ icon and the native dialogs.
   System Settings → Privacy & Security → Local Network.
 * Douban throttles by IP, so a large library may leave some entries unmatched in a single pass; run it again later.
 * Automatic updates arrived in 0.2.4; 0.2.3 and earlier have no entry point, so upgrading once by hand is required.
+* The 0.2.5 client accepts the library response of servers 0.2.2 and earlier: those servers do not group
+  videos into folders, so the library lists every video as a flat row; folder grouping, in-place expansion
+  and episode counts require a server at 0.2.3 or later.
 * Updating restarts the server, which drops any client that is currently playing. There is no "later" scheduling
   and no delta update — every update downloads the full package.
 

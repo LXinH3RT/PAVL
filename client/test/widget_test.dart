@@ -35,6 +35,120 @@ void main() {
     });
   });
 
+  // 片库响应有两种形状：0.2.2 及更早的服务端把每个视频直接作为 `items` 里的
+  // 一项，没有文件夹收拢；0.2.3 起才改成 `{kind, path, name, root, count,
+  // items}` 的行。解析必须两种都吃得下，否则旧服务端下每行会显示成 0 个视频
+  // 的文件夹、点开也播不了。
+  group('LibraryPage（兼容旧服务端）', () {
+    test('旧版扁平条目解析成可播放的视频行', () {
+      final page = LibraryPage.fromJson({
+        'total': 3,
+        'page': 1,
+        'pageSize': 100,
+        'hasMore': false,
+        'items': [
+          {
+            'path': '测试片库/剧集A/S01E01.mkv',
+            'root': '测试片库',
+            'size': 1024,
+            'kind': 'video',
+            'name': 'S01E01.mkv',
+            'title': 'S01E01',
+            'season': 1,
+            'episode': 1,
+          },
+          {
+            'path': '测试片库/剧集A/S01E02.wav',
+            'root': '测试片库',
+            'size': 2048,
+            'kind': 'audio',
+            'name': 'S01E02.wav',
+            'title': 'S01E02',
+          },
+          {
+            'path': '测试片库/根目录散片.wav',
+            'root': '测试片库',
+            'size': 4096,
+            'kind': 'audio',
+            'name': '根目录散片.wav',
+            'title': '根目录散片',
+          },
+        ],
+      });
+      expect(page.items, hasLength(3));
+      for (final group in page.items) {
+        expect(group.isDir, isFalse, reason: '旧版条目都是视频，不是文件夹');
+        expect(group.count, 1);
+        expect(group.items, hasLength(1));
+        expect(group.items.first.path, group.path);
+        expect(group.path, isNotEmpty);
+      }
+      expect(page.items.first.items.first.displayTitle, 'S01E01');
+      expect(page.items.first.items.first.episode, 1);
+      expect(page.items[1].items.first.kind, 'audio');
+      // 旧版响应没有 videoTotal，total 就是视频总数。
+      expect(page.videoTotal, 3);
+      expect(page.firstVideo?.path, '测试片库/剧集A/S01E01.mkv');
+    });
+
+    test('新版分组响应保持文件夹展开语义与视频总数', () {
+      final page = LibraryPage.fromJson({
+        'total': 2,
+        'videoTotal': 3,
+        'page': 1,
+        'pageSize': 100,
+        'hasMore': false,
+        'items': [
+          {
+            'kind': 'dir',
+            'path': '测试片库/剧集A',
+            'name': '剧集A',
+            'root': '测试片库',
+            'count': 2,
+            'items': [
+              {'path': '测试片库/剧集A/S01E01.mkv', 'name': 'S01E01.mkv', 'kind': 'video'},
+              {'path': '测试片库/剧集A/S01E02.mkv', 'name': 'S01E02.mkv', 'kind': 'video'},
+            ],
+          },
+          {
+            'kind': 'video',
+            'path': '测试片库/散片.mkv',
+            'name': '散片',
+            'root': '测试片库',
+            'count': 1,
+            'items': [
+              {'path': '测试片库/散片.mkv', 'name': '散片.mkv', 'kind': 'video'},
+            ],
+          },
+        ],
+      });
+      expect(page.items[0].isDir, isTrue);
+      expect(page.items[0].path, '测试片库/剧集A');
+      expect(page.items[0].count, 2);
+      expect(page.items[1].isDir, isFalse);
+      expect(page.items[1].items.single.path, '测试片库/散片.mkv');
+      expect(page.videoTotal, 3);
+      expect(page.total, 2);
+    });
+
+    test('新版文件夹里的条目不会被误判成旧版扁平项', () {
+      final group = LibraryGroup.fromJson({
+        'kind': 'video',
+        'path': '测试片库/散片.mkv',
+        'name': '散片',
+        'root': '测试片库',
+        'count': 1,
+        'items': [
+          {'path': '测试片库/散片.mkv', 'name': '散片.mkv', 'kind': 'video'},
+        ],
+      });
+      expect(group.isDir, isFalse);
+      expect(group.items, hasLength(1));
+      // 旧版与新版都可能有 kind=video，区分依据是带不带嵌套 items。
+      expect(group.items.first.kind, 'video');
+    });
+  });
+
   group('ProgressRecord', () {
     test('已看比例按位置除以时长', () {
       final record = ProgressRecord(position: 30, duration: 120);

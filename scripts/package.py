@@ -84,7 +84,7 @@ CLIENT_DIR = ROOT / "client" / "build" / "windows" / "x64" / "runner" / "Release
 MACOS_APP = (
     ROOT / "client" / "build" / "macos" / "Build" / "Products" / "Release" / "PAVL.app"
 )
-VERSION = "0.2.4"
+VERSION = "0.2.5"
 
 # 命名规则见模块说明。软件名固定，其它三段由平台与角色拼出来。
 APP_NAME = "PAVL"
@@ -157,7 +157,7 @@ PAVL 服务端
     更换共享目录…
     重新生成 PIN（旧设备需重新配对）
     ─────────────
-    版本 v0.2.4 · 检查更新
+    版本 v0.2.5 · 检查更新
     ─────────────
     退出
 

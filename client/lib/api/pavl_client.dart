@@ -388,18 +388,40 @@ class LibraryGroup {
   bool get isDir => kind == 'dir';
 
   static LibraryGroup fromJson(Map<String, Object?> json) {
-    final raw = json['items'] as List<Object?>? ?? const [];
-    final items = [
-      for (final item in raw)
-        if (item is Map<String, Object?>) MediaEntry.fromJson(item),
-    ];
+    // 新版服务端把行包成 `{kind, path, name, root, count, items}`；旧版
+    // （0.2.2 及更早）的 `/library` 直接返回扁平的视频条目，每个条目自己带
+    // `path/name/title/size/kind/...`，没有 `items` 字段。
+    //
+    // 不能只改 `kind` 的默认值：旧条目里的 `kind` 是文件类型
+    // （`video`/`audio`），且没有子项。旧写法按分组形状去解析时 `items`
+    // 恒为空，片库列表见到「不是文件夹但也没有子项」会退回文件夹行，于是
+    // 每个视频都成了「0 个视频」的文件夹、点开也播不了。按是否带嵌套
+    // `items` 区分两种形状最稳。
+    final raw = json['items'];
+    if (raw is List) {
+      final items = [
+        for (final item in raw)
+          if (item is Map<String, Object?>) MediaEntry.fromJson(item),
+      ];
+      return LibraryGroup(
+        kind: json['kind'] as String? ?? 'video',
+        path: json['path'] as String? ?? '',
+        name: json['name'] as String? ?? '',
+        root: json['root'] as String? ?? '',
+        count: (json['count'] as num?)?.toInt() ?? items.length,
+        items: items,
+        scrape: ScrapeInfo.fromJson(json['scrape']),
+      );
+    }
+    // 旧版的一条视频直接当一行。
+    final entry = MediaEntry.fromJson(json);
     return LibraryGroup(
-      kind: json['kind'] as String? ?? 'video',
-      path: json['path'] as String? ?? '',
-      name: json['name'] as String? ?? '',
+      kind: 'video',
+      path: entry.path,
+      name: entry.displayTitle,
       root: json['root'] as String? ?? '',
-      count: (json['count'] as num?)?.toInt() ?? items.length,
-      items: items,
+      count: 1,
+      items: [entry],
       scrape: ScrapeInfo.fromJson(json['scrape']),
     );
   }
@@ -439,13 +461,34 @@ class LibraryPage {
 
   static LibraryPage fromJson(Map<String, Object?> json) {
     final raw = json['items'] as List<Object?>? ?? const [];
+    final items = <LibraryGroup>[];
+    var legacyItems = 0;
+    for (final item in raw) {
+      if (item is! Map<String, Object?>) continue;
+      // 旧版服务端（≤ 0.2.2）的每一行是一个视频本身，没有嵌套的 `items`。
+      if (item['items'] is! List) legacyItems++;
+      items.add(LibraryGroup.fromJson(item));
+    }
+    final total = (json['total'] as num?)?.toInt() ?? 0;
+    final reportedVideoTotal = (json['videoTotal'] as num?)?.toInt();
+    final int videoTotal;
+    if (reportedVideoTotal != null) {
+      // 新版服务端直接给真实视频总数，正常走这里。
+      videoTotal = reportedVideoTotal >= legacyItems
+          ? reportedVideoTotal
+          : legacyItems;
+    } else if (legacyItems > 0) {
+      // 旧版服务端的 `total` 就是全库视频条数（还没有文件夹收拢这一层）；
+      // 本页可能混有新版分组，所以至少不小于本页视频数。
+      videoTotal = total >= legacyItems ? total : legacyItems;
+    } else {
+      // 有新版形状但没有 `videoTotal`：用分组自带的条目数兜底。
+      videoTotal = items.fold<int>(0, (sum, g) => sum + g.items.length);
+    }
     return LibraryPage(
-      items: [
-        for (final item in raw)
-          if (item is Map<String, Object?>) LibraryGroup.fromJson(item),
-      ],
-      total: (json['total'] as num?)?.toInt() ?? 0,
-      videoTotal: (json['videoTotal'] as num?)?.toInt() ?? 0,
+      items: items,
+      total: total,
+      videoTotal: videoTotal,
       page: (json['page'] as num?)?.toInt() ?? 1,
       pageSize: (json['pageSize'] as num?)?.toInt() ?? 60,
       hasMore: json['hasMore'] as bool? ?? false,

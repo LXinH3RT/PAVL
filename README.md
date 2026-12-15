@@ -271,7 +271,7 @@ pywin32 把 `client/windows/runner/resources/app_icon.ico` 写进 exe 的 `RT_IC
 python scripts/setup_media_kit_deps.py    # 预置 libmpv 与 ANGLE
 cd client
 flutter pub get
-flutter build windows --release --dart-define=PAVL_VERSION=0.2.4
+flutter build windows --release --dart-define=PAVL_VERSION=0.2.5
 ```
 
 `setup_media_kit_deps.py` 会把 media_kit 需要的 libmpv / ANGLE 预编译包下载到指定位置，避免
@@ -282,7 +282,7 @@ CMake 在构建时联网下载失败。国内网络下这一步尤其必要。
 ```
 cd client
 flutter pub get
-flutter build macos --release --dart-define=PAVL_VERSION=0.2.4
+flutter build macos --release --dart-define=PAVL_VERSION=0.2.5
 ```
 
 版本号写在 `pubspec.yaml` 里，但 Flutter 不会把它编进代码，所以设置页的「关于」要显示版本时
@@ -359,6 +359,8 @@ MiSans（Apache 2.0）都要求再分发时随附版权声明，而用户拿到�
   「系统设置 → 隐私与安全性 → 本地网络」检查。
 * 豆瓣按 IP 限流，片库里条目多时一轮自动刮削会有挖不到的，隔一段时间重跑即可。
 * 自动更新是 0.2.4 才有的功能，0.2.3 及更早的版本没有入口，需要手动换一次包。
+* 0.2.5 的客户端兼容 0.2.2 及更早服务端的片库响应：旧服务端没有文件夹收拢，片库直接平铺每个视频；
+  文件夹收拢、展开与集数显示需要服务端为 0.2.3 及以上。
 * 更新期间服务端会重启，正在播放的客户端会断开；没有「稍后更新」的排期能力，也没有增量更新，
   每次都是整包下载。
 
