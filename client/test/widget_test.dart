@@ -8,6 +8,7 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pavl_client/api/pavl_client.dart';
+import 'package:pavl_client/player/folder_playlist.dart';
 import 'package:pavl_client/util/app_log.dart';
 
 void main() {
@@ -158,6 +159,73 @@ void main() {
     test('时长未知时比例为 0，不能除零', () {
       final record = ProgressRecord(position: 30, duration: 0);
       expect(record.ratio, 0);
+    });
+  });
+
+  // 播放页的「上一个 / 下一个」与播完自动连播都依赖按同目录视频顺序建出的
+  // 播放列表：目录与音频不进列表，顺序沿用服务端列目录给的顺序。
+  group('FolderPlaylist', () {
+    List<BrowseEntry> entries() => [
+          BrowseEntry(name: '子目录', path: 'media/剧/子目录', isDir: true),
+          BrowseEntry(name: '01.mp4', path: 'media/剧/01.mp4', isDir: false, kind: 'video'),
+          BrowseEntry(name: '02.mp4', path: 'media/剧/02.mp4', isDir: false, kind: 'video'),
+          BrowseEntry(name: '原声.wav', path: 'media/剧/原声.wav', isDir: false, kind: 'audio'),
+          BrowseEntry(name: '10.mp4', path: 'media/剧/10.mp4', isDir: false, kind: 'video'),
+        ];
+
+    test('只收视频并按服务端顺序排好', () {
+      final list = FolderPlaylist.fromBrowse(entries(), 'media/剧/02.mp4');
+      expect(list.paths, ['media/剧/01.mp4', 'media/剧/02.mp4', 'media/剧/10.mp4']);
+      expect(list.index, 1);
+      expect(list.hasPrevious, isTrue);
+      expect(list.hasNext, isTrue);
+      expect(list.previousPath, 'media/剧/01.mp4');
+      expect(list.nextPath, 'media/剧/10.mp4');
+      expect(list.nameOf('media/剧/10.mp4'), '10.mp4');
+    });
+
+    test('第一个没有上一个，最后一个没有下一个', () {
+      final first = FolderPlaylist.fromBrowse(entries(), 'media/剧/01.mp4');
+      expect(first.hasPrevious, isFalse);
+      expect(first.previousPath, isNull);
+      expect(first.nextPath, 'media/剧/02.mp4');
+
+      final last = FolderPlaylist.fromBrowse(entries(), 'media/剧/10.mp4');
+      expect(last.hasNext, isFalse);
+      expect(last.nextPath, isNull);
+      expect(last.previousPath, 'media/剧/02.mp4');
+    });
+
+    test('切换当前项后上一个下一个随之更新', () {
+      final first = FolderPlaylist.fromBrowse(entries(), 'media/剧/01.mp4');
+      final moved = first.withCurrent('media/剧/02.mp4');
+      expect(moved.index, 1);
+      expect(moved.nextPath, 'media/剧/10.mp4');
+      expect(moved.withCurrent('不在列表里.mp4').index, 1);
+    });
+
+    test('目录里只有一个视频时没有下一个', () {
+      final only = FolderPlaylist.fromBrowse(
+        [BrowseEntry(name: 'only.mp4', path: 'media/only.mp4', isDir: false, kind: 'video')],
+        'media/only.mp4',
+      );
+      expect(only.hasPrevious, isFalse);
+      expect(only.hasNext, isFalse);
+      expect(only.nextPath, isNull);
+    });
+
+    test('当前项不在视频列表里时没有上一个下一个', () {
+      final missing = FolderPlaylist.fromBrowse(entries(), 'media/不在.mp4');
+      expect(missing.index, -1);
+      expect(missing.hasPrevious, isFalse);
+      expect(missing.hasNext, isFalse);
+    });
+
+    test('父目录与文件名', () {
+      expect(parentFolderOf('media/剧/01.mp4'), 'media/剧');
+      expect(parentFolderOf('散片.mp4'), '');
+      expect(fileNameOf('media/剧/01.mp4'), '01.mp4');
+      expect(fileNameOf('散片.mp4'), '散片.mp4');
     });
   });
 

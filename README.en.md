@@ -43,7 +43,7 @@ Which formats play is a property of the client, not of the server.
 | **Sorting** | Sorted on the server: folders first, numbers by value (`Episode 2` before `Episode 10`), letters case-insensitive, Chinese characters by pinyin. Size and modified time are also available |
 | **Library** | Grouped by folder: a folder row shows up to two levels of directory names plus its episode count, and expands in place; a folder holding one video shows that video directly. Ordered by name, searchable by keyword, paged as you scroll, with recently played on top (items watched to 90% are left out) |
 | **Scraping** | Optional. When on, the server looks titles up on Douban, IMDb and Bilibili for a poster, year, rating and synopsis, and the library's folder rows show the poster; a show is fetched once and its episodes share the result |
-| **Playback** | Play-pause, ±10 s, scrubbing, 0.5x–2.0x speed, volume, fullscreen; the display is kept awake while playing and released on pause or exit |
+| **Playback** | Play-pause, ±10 s, scrubbing, 0.5x–2.0x speed, volume, fullscreen; previous / next buttons when the folder holds several videos, and the next one starts automatically when a video ends (the last one returns to the list); the display is kept awake while playing and released on pause or exit |
 | **Track selection** | Audio and subtitle tracks listed separately; the choice is remembered per file and restored on reopen. When a track id changes (another episode, a remux, a re-encode) it falls back to the same language or title |
 | **Subtitles** | Embedded tracks plus sidecar files in the same folder, matched by base name and episode number first and by similarity as a fallback; ASS styling renders as authored |
 | **Progress** | Two modes: this device only, or synced across devices so you can continue on another machine; the list shows progress and percentage |
@@ -82,7 +82,8 @@ Which formats play is a property of the client, not of the server.
    not requested again.
 
 Keyboard controls while playing: `Space` play/pause, `←` `→` seek back/forward 10 seconds,
-`↑` `↓` volume ±5, `F` fullscreen, `Esc` leave fullscreen (or go back when not fullscreen).
+`↑` `↓` volume ±5, `F` fullscreen, `PageUp` / `PageDown` previous / next video in the same
+folder, `Esc` leave fullscreen (or go back when not fullscreen).
 
 **Client** (macOS)
 
@@ -301,7 +302,7 @@ need the extra step.
 python scripts/setup_media_kit_deps.py    # pre-fetch libmpv and ANGLE
 cd client
 flutter pub get
-flutter build windows --release --dart-define=PAVL_VERSION=0.2.5
+flutter build windows --release --dart-define=PAVL_VERSION=0.2.6
 ```
 
 `setup_media_kit_deps.py` downloads the libmpv and ANGLE prebuilt packages that media_kit needs into the
@@ -318,7 +319,7 @@ the flag does not break the build; the page just falls back to the default value
 ```
 cd client
 flutter pub get
-flutter build macos --release --dart-define=PAVL_VERSION=0.2.5
+flutter build macos --release --dart-define=PAVL_VERSION=0.2.6
 ```
 
 On macOS the libmpv frameworks are fetched by `media_kit_libs_macos_video` during `pod install`, so no
@@ -399,7 +400,7 @@ icon and the native dialogs.
   System Settings → Privacy & Security → Local Network.
 * Douban throttles by IP, so a large library may leave some entries unmatched in a single pass; run it again later.
 * Automatic updates arrived in 0.2.4; 0.2.3 and earlier have no entry point, so upgrading once by hand is required.
-* The 0.2.5 client accepts the library response of servers 0.2.2 and earlier: those servers do not group
+* The 0.2.5-and-later client accepts the library response of servers 0.2.2 and earlier: those servers do not group
   videos into folders, so the library lists every video as a flat row; folder grouping, in-place expansion
   and episode counts require a server at 0.2.3 or later.
 * Updating restarts the server, which drops any client that is currently playing. There is no "later" scheduling

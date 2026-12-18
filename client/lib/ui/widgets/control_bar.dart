@@ -18,6 +18,8 @@ class ControlBar extends StatefulWidget {
     super.key,
     required this.controller,
     required this.fullscreen,
+    this.onPrevious,
+    this.onNext,
     required this.onToggleFullscreen,
     required this.onExit,
     required this.onSeekStart,
@@ -27,6 +29,9 @@ class ControlBar extends StatefulWidget {
 
   final PlaybackController controller;
   final bool fullscreen;
+  /// 同目录的上一个/下一个视频；到边界时为 null，对应按钮置灰。
+  final VoidCallback? onPrevious;
+  final VoidCallback? onNext;
   final VoidCallback onToggleFullscreen;
   final VoidCallback onExit;
 
@@ -148,11 +153,24 @@ class _ControlBarState extends State<ControlBar> {
     return Row(
       children: [
         _iconButton(
+          icon: Icons.skip_previous_rounded,
+          size: 26,
+          tooltip: '上一个（PageUp）',
+          onPressed: widget.onPrevious,
+        ),
+        _iconButton(
           icon: playing ? Icons.pause_rounded : Icons.play_arrow_rounded,
           size: 30,
           tooltip: playing ? '暂停（空格）' : '播放（空格）',
           onPressed: () => unawaited(widget.controller.togglePlay()),
         ),
+        _iconButton(
+          icon: Icons.skip_next_rounded,
+          size: 26,
+          tooltip: '下一个（PageDown）',
+          onPressed: widget.onNext,
+        ),
+        const SizedBox(width: 4),
         _iconButton(
           icon: Icons.replay_10_rounded,
           tooltip: '后退 10 秒（←）',
@@ -299,13 +317,14 @@ class _ControlBarState extends State<ControlBar> {
   Widget _iconButton({
     required IconData icon,
     required String tooltip,
-    required VoidCallback onPressed,
+    required VoidCallback? onPressed,
     double size = 24,
   }) {
     return IconButton(
       tooltip: tooltip,
       iconSize: size,
-      color: Colors.white,
+      // 不可用时（第一个的上一个、最后一个的下一个）置灰，仍保留占位。
+      color: onPressed == null ? Colors.white24 : Colors.white,
       onPressed: onPressed,
       icon: Icon(icon),
     );

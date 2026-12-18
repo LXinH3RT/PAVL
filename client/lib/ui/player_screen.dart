@@ -2,6 +2,9 @@
 ///
 /// 结构：全屏画面 + 叠在上面的控制层。控制层默认隐藏，鼠标移动或按键唤出，
 /// 3 秒无操作自动淡出。全屏时隐藏标题栏。
+///
+/// 打开视频时会列出所在目录的视频，控制栏的「上一个 / 下一个」与播完后的
+/// 自动连播都按这份同目录列表走；列表只有这一个视频时播完照旧退回列表。
 library;
 
 import 'dart:async';
@@ -13,6 +16,7 @@ import 'package:window_manager/window_manager.dart';
 
 import '../api/pavl_client.dart';
 import '../app.dart';
+import '../player/folder_playlist.dart';
 import '../player/playback_controller.dart';
 import '../store/app_store.dart';
 import '../util/app_log.dart';
@@ -46,18 +50,41 @@ class _PlayerScreenState extends State<PlayerScreen> {
   PlaybackController? _controller;
   String? _error;
 
+  /// 当前正在播放的路径。切到上一个/下一个时在本页内改它，不重新 push。
+  String _path = '';
+
+  /// 同目录视频列表，上一个/下一个与播完连播都从它取。
+  FolderPlaylist _playlist = FolderPlaylist(paths: const [], index: -1);
+  late final Future<void> _playlistReady;
+
+  /// 切歌序号：连续切上一个/下一个或播完连播时，旧控制器迟到的完成、
+  /// 错误与弹窗回调都不能再影响当前这一集。
+  int _generation = 0;
+
   bool _controlsVisible = true;
+  // 期望的全屏状态。按键处理里同步翻转，Esc 据此决定是退出全屏还是退出播放页。
   bool _fullscreen = false;
+  // 最后一次成功应用到窗口上的全屏状态。
+  bool _appliedFullscreen = false;
+
+  // windowManager.setFullScreen 在 Windows 上会异步地多次改窗口尺寸，
+  // 连续触发（连按 F / Esc、连点按钮）时多次调用会互相穿插。这里由
+  // 一个循环把窗口串行地推到期望状态，期间重复触发被合并，只保留
+  // 最新目标。
+  Future<void>? _fullscreenSync;
   Timer? _hideTimer;
 
   @override
   void initState() {
     super.initState();
+    _path = widget.path;
+    _playlistReady = _loadPlaylist();
     _load();
   }
 
   @override
   void dispose() {
+    _generation++;
     _hideTimer?.cancel();
     final controller = _controller;
     _controller = null;
@@ -65,16 +92,43 @@ class _PlayerScreenState extends State<PlayerScreen> {
     if (controller != null) {
       unawaited(controller.dispose());
     }
-    if (_fullscreen) {
-      unawaited(windowManager.setFullScreen(false));
+    if (_appliedFullscreen || _fullscreen) {
+      _fullscreen = false;
+      unawaited(_syncFullscreen());
     }
     super.dispose();
   }
 
-  Future<void> _load() async {
+  /// 列当前目录，找出同目录的所有视频。
+  Future<void> _loadPlaylist() async {
+    final folder = parentFolderOf(widget.path);
     try {
-      final detail = await widget.client.media(widget.path);
+      final entries = await widget.client.browse(folder);
       if (!mounted) return;
+      final playlist = FolderPlaylist.fromBrowse(entries, widget.path);
+      // 当前项没有出现在视频列表里（目录里只剩音频/其它类型）：保留单条，
+      // 至少不丢当前播放。
+      _playlist = playlist.index < 0
+          ? FolderPlaylist.single(widget.path, name: fileNameOf(widget.path))
+          : playlist;
+      if (mounted) setState(() {});
+    } catch (error) {
+      // 列目录失败时退化成只有当前视频的单条列表，不打断播放。
+      if (!mounted) return;
+      setState(() {
+        _playlist =
+            FolderPlaylist.single(widget.path, name: fileNameOf(widget.path));
+      });
+    }
+  }
+
+  /// [askResume] 为假时（切上一个/下一个、播完连播）不问续播、直接从头播，
+  /// 避免弹窗挡住自动连播，也避免切集落在上次位置。
+  Future<void> _load({bool askResume = true}) async {
+    final generation = ++_generation;
+    try {
+      final detail = await widget.client.media(_path);
+      if (!mounted || generation != _generation) return;
 
       final controller = PlaybackController(
         client: widget.client,
@@ -82,12 +136,11 @@ class _PlayerScreenState extends State<PlayerScreen> {
         mediaDetail: detail,
       );
       controller.onCompleted.listen((_) {
-        if (!mounted) return;
-        // 播完自动退回列表。
-        Navigator.of(context).maybePop();
+        if (!mounted || generation != _generation) return;
+        unawaited(_onCompleted(generation));
       });
       controller.onError.listen((message) {
-        if (!mounted) return;
+        if (!mounted || generation != _generation) return;
         setState(() => _error = message);
       });
 
@@ -96,41 +149,81 @@ class _PlayerScreenState extends State<PlayerScreen> {
         _controller = controller;
       });
 
-      // 询问是否从上次位置继续。
-      final resume = await _resolveResumePosition(detail);
-      if (!mounted) return;
-
       var startAt = Duration.zero;
-      if (resume != null) {
-        final choice = await showDialog<Duration?>(
-          context: context,
-          barrierDismissible: false,
-          builder: (_) => ResumePromptDialog(
-            record: resume,
-            title: detail.title,
-            crossDevice: widget.store.crossDeviceProgress,
-          ),
-        );
-        if (!mounted) return;
-        startAt = choice ?? Duration.zero;
+      if (askResume) {
+        // 询问是否从上次位置继续。
+        final resume = await _resolveResumePosition(detail);
+        if (!mounted || generation != _generation) return;
+        if (resume != null) {
+          final choice = await showDialog<Duration?>(
+            context: context,
+            barrierDismissible: false,
+            builder: (_) => ResumePromptDialog(
+              record: resume,
+              title: detail.title,
+              crossDevice: widget.store.crossDeviceProgress,
+            ),
+          );
+          if (!mounted || generation != _generation) return;
+          startAt = choice ?? Duration.zero;
+        }
       }
 
       await controller.open(startAt: startAt);
+      if (!mounted || generation != _generation) return;
       _scheduleHide();
     } on PavlApiError catch (error) {
-      if (!mounted) return;
+      if (!mounted || generation != _generation) return;
       setState(() => _error = error.message);
     } on PavlNetworkError catch (error) {
-      if (!mounted) return;
+      if (!mounted || generation != _generation) return;
       setState(() => _error = error.message);
     } catch (error, stack) {
       // 兜底：以前这里只接 Pavl 自己的两类异常，libmpv 初始化失败、原生
       // 层异常都会逃逸成未处理错误，界面停在黑屏上什么也不显示。
       logLine('play', '打开失败：$error');
       logLine('play', '堆栈：${stack.toString().split('\n').take(6).join(' | ')}');
-      if (!mounted) return;
+      if (!mounted || generation != _generation) return;
       setState(() => _error = '播放器启动失败：$error');
     }
+  }
+
+  /// 当前这一集播完：同目录还有下一个就直接切过去，没有才退回列表。
+  Future<void> _onCompleted(int generation) async {
+    // 目录列表还在路上时先等它回来，避免短文件播完时误判成「没有下一个」。
+    await _playlistReady;
+    if (!mounted || generation != _generation || _controller == null) return;
+    final next = _playlist.nextPath;
+    if (next != null) {
+      logLine('play', '播完，自动播放下一个：$next');
+      unawaited(_switchTo(next));
+      return;
+    }
+    // 已经是文件夹里的最后一个：播完自动退回列表。
+    Navigator.of(context).maybePop();
+  }
+
+  /// 切到同一个文件夹里的另一个视频（按钮或播完自动连播）。
+  Future<void> _switchTo(String path) async {
+    if (path == _path) return;
+    final controller = _controller;
+    _controller = null;
+    _detail = null;
+    _error = null;
+    _playlist = _playlist.withCurrent(path);
+    setState(() => _path = path);
+    if (controller != null) unawaited(controller.dispose());
+    await _load(askResume: false);
+  }
+
+  void _playPrevious() {
+    final path = _playlist.previousPath;
+    if (path != null) unawaited(_switchTo(path));
+  }
+
+  void _playNext() {
+    final path = _playlist.nextPath;
+    if (path != null) unawaited(_switchTo(path));
   }
 
   /// 决定用哪条进度记录。
@@ -175,13 +268,38 @@ class _PlayerScreenState extends State<PlayerScreen> {
 
   Future<void> _toggleFullscreen() async {
     _fullscreen = !_fullscreen;
-    await windowManager.setFullScreen(_fullscreen);
-    if (mounted) setState(() {});
+    await _syncFullscreen();
+  }
+
+  Future<void> _syncFullscreen() {
+    final pending = _fullscreenSync;
+    if (pending != null) return pending;
+    late final Future<void> tracked;
+    tracked = _runFullscreenSync().whenComplete(() {
+      if (identical(_fullscreenSync, tracked)) _fullscreenSync = null;
+    });
+    _fullscreenSync = tracked;
+    return tracked;
+  }
+
+  Future<void> _runFullscreenSync() async {
+    try {
+      while (_appliedFullscreen != _fullscreen) {
+        final target = _fullscreen;
+        await windowManager.setFullScreen(target);
+        _appliedFullscreen = target;
+        if (mounted) setState(() {});
+      }
+    } catch (error) {
+      logLine('play', '切换全屏失败：$error');
+      _fullscreen = _appliedFullscreen;
+    }
   }
 
   Future<void> _exit() async {
-    if (_fullscreen) {
-      await windowManager.setFullScreen(false);
+    if (_appliedFullscreen || _fullscreen) {
+      _fullscreen = false;
+      await _syncFullscreen();
     }
     if (mounted) Navigator.of(context).maybePop();
   }
@@ -219,6 +337,14 @@ class _PlayerScreenState extends State<PlayerScreen> {
         return KeyEventResult.handled;
       case LogicalKeyboardKey.keyF:
         unawaited(_toggleFullscreen());
+        return KeyEventResult.handled;
+      case LogicalKeyboardKey.pageUp:
+        _playPrevious();
+        _showControls();
+        return KeyEventResult.handled;
+      case LogicalKeyboardKey.pageDown:
+        _playNext();
+        _showControls();
         return KeyEventResult.handled;
       case LogicalKeyboardKey.escape:
         if (_fullscreen) {
@@ -356,6 +482,8 @@ class _PlayerScreenState extends State<PlayerScreen> {
               ControlBar(
                 controller: controller,
                 fullscreen: _fullscreen,
+                onPrevious: _playlist.hasPrevious ? _playPrevious : null,
+                onNext: _playlist.hasNext ? _playNext : null,
                 onToggleFullscreen: _toggleFullscreen,
                 onExit: _exit,
                 onSeekStart: () => _hideTimer?.cancel(),
@@ -383,7 +511,9 @@ class _PlayerScreenState extends State<PlayerScreen> {
             child: Text(
               _detail?.title.isNotEmpty == true
                   ? _detail!.title
-                  : widget.fallbackTitle,
+                  : (_path == widget.path
+                      ? widget.fallbackTitle
+                      : (_playlist.nameOf(_path) ?? widget.fallbackTitle)),
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: const TextStyle(
