@@ -366,7 +366,7 @@ MiSans（Apache 2.0）都要求再分发时随附版权声明，而用户拿到�
 
 ## 许可
 
-代码为本项目原创，按 MIT 许可证发布，见 [LICENSE](LICENSE)。
+代码为本项目原创，按 **MIT + NO CLAUDE License（MITNC-1.0）** 发布，见 [LICENSE](LICENSE)；规范标识符为 `LicenseRef-MITNC-1.0`。条款以 MIT 为基础，对 Anthropic, PBC 及其关联方、为其行事的个人与自动化系统（含 Claude、Claude Code 等）排除全部许可与文本数据挖掘授权，其余任何人可自由使用、修改、再分发与商用。按上游说明，它属于 source-available 许可，不是 OSI 认可的开源许可，GitHub 会显示为 `Other`。
 
 同一份全文也随客户端打进包里（`client/assets/LICENSE.txt`），设置页的「关于 → 许可」直接读它
 并弹窗显示，因此不依赖安装目录里是否还留着 `LICENSE.txt`。`scripts/package.py` 在打包前会

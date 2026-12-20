@@ -55,12 +55,17 @@ class SettingsScreen extends StatefulWidget {
   const SettingsScreen({
     super.key,
     required this.store,
-    required this.connection,
+    this.connection,
     this.initialTab,
   });
 
   final AppStore store;
-  final ServerConnection connection;
+
+  /// 当前连接的服务器；从首页进入（尚未连接服务器）时为 null。
+  ///
+  /// 为 null 时只展示纯客户端设置：检查更新、许可与本机信息照常可用，
+  /// 服务端版本与刮削配置不查询，「服务器」段只显示「未连接」。
+  final ServerConnection? connection;
 
   /// 打开时落在哪一格，默认「播放」。
   final SettingsTab? initialTab;
@@ -108,8 +113,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
   /// 问一次服务端版本。失败不提示，这一格显示「未知」就够了。
   Future<void> _loadServerVersion() async {
+    final connection = widget.connection;
+    if (connection == null) return;
     final client = PavlClient(
-      connection: widget.connection,
+      connection: connection,
       deviceId: widget.store.deviceId,
     );
     try {
@@ -139,8 +146,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
   /// 失败只记日志：老服务端没有这几个接口，设置页不该因此报错，客户端的显示
   /// 开关照样能用。
   Future<void> _loadScrapeConfig() async {
+    final connection = widget.connection;
+    if (connection == null) return;
     final client = PavlClient(
-      connection: widget.connection,
+      connection: connection,
       deviceId: widget.store.deviceId,
     );
     try {
@@ -163,9 +172,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
     List<String>? sources,
   }) async {
     if (_scrapeBusy) return;
+    final connection = widget.connection;
+    if (connection == null) return;
     setState(() => _scrapeBusy = true);
     final client = PavlClient(
-      connection: widget.connection,
+      connection: connection,
       deviceId: widget.store.deviceId,
     );
     try {
@@ -260,6 +271,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   }
 
   List<Widget> _rowsFor(SettingsTab tab) {
+    final connection = widget.connection;
     switch (tab) {
       case SettingsTab.playback:
         return [
@@ -331,7 +343,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
           _KvTile(
             label: '服务端版本',
             value: _serverVersionText,
-            hint: '服务端更新在它自己的托盘菜单里',
+            hint: connection == null ? null : '服务端更新在它自己的托盘菜单里',
           ),
           ListTile(
             title: const Text('许可'),
@@ -347,13 +359,17 @@ class _SettingsScreenState extends State<SettingsScreen> {
           _KvTile(label: '平台', value: platformLabel),
           const Divider(height: 24),
           const _SectionTitle('服务器'),
-          _KvTile(label: '名称', value: widget.connection.name),
-          _KvTile(
-            label: '地址',
-            value: '${widget.connection.host}:${widget.connection.port}',
-          ),
-          _KvTile(label: '状态', value: widget.connection.paired ? '已配对' : '未配对'),
-          _KvTile(label: '存储形态', value: _storageLabel),
+          if (connection == null)
+            const _KvTile(label: '状态', value: '未连接')
+          else ...[
+            _KvTile(label: '名称', value: connection.name),
+            _KvTile(
+              label: '地址',
+              value: '${connection.host}:${connection.port}',
+            ),
+            _KvTile(label: '状态', value: connection.paired ? '已配对' : '未配对'),
+            _KvTile(label: '存储形态', value: _storageLabel),
+          ],
           const Divider(height: 24),
           const _SectionTitle('排查'),
           Padding(
@@ -398,6 +414,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
   /// 服务端版本。
   String get _serverVersionText {
+    if (widget.connection == null) return '未连接';
     final version = _serverVersion;
     if (version == null || version.isEmpty) return '未知';
     return version;
@@ -525,8 +542,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
   /// 让服务端在后台把整个片库扫一遍。
   Future<void> _runAutoScrape() async {
+    final connection = widget.connection;
+    if (connection == null) return;
     final client = PavlClient(
-      connection: widget.connection,
+      connection: connection,
       deviceId: widget.store.deviceId,
     );
     try {
@@ -567,8 +586,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
     );
     if (ok != true || !mounted) return;
 
+    final connection = widget.connection;
+    if (connection == null) return;
     final client = PavlClient(
-      connection: widget.connection,
+      connection: connection,
       deviceId: widget.store.deviceId,
     );
     try {
@@ -585,14 +606,17 @@ class _SettingsScreenState extends State<SettingsScreen> {
   }
 
   String get _storageLabel =>
-      widget.connection.serverStoresPrefs ? '安装版' : '便携版';
+      widget.connection?.serverStoresPrefs == true ? '安装版' : '便携版';
 
   /// 「配置存储位置」那一行的说明：只回答「跟着谁走」。
   ///
   /// 形态怎么判定、为什么这么分属于实现细节，写在 README 里，不占设置页。
   String get _storageHint {
-    if (!widget.connection.serverStoresPrefs) return '跟随本机客户端目录';
-    final name = widget.connection.name.trim();
+    final connection = widget.connection;
+    if (connection == null || !connection.serverStoresPrefs) {
+      return '跟随本机客户端目录';
+    }
+    final name = connection.name.trim();
     return name.isEmpty ? '跟随服务端目录' : '跟随“$name”目录';
   }
 

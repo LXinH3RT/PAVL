@@ -15,10 +15,12 @@ import 'package:flutter/material.dart';
 
 import '../api/discovery.dart';
 import '../api/pavl_client.dart';
+import '../app.dart';
 import '../store/app_store.dart';
 import '../util/app_log.dart';
 import 'browse_screen.dart';
 import 'connect_panel.dart';
+import 'settings_screen.dart';
 
 /// 主页。
 class HomeScreen extends StatefulWidget {
@@ -107,6 +109,19 @@ class _HomeScreenState extends State<HomeScreen> {
     if (mounted) setState(() {});
   }
 
+  /// 打开设置页。
+  ///
+  /// 不必先连上服务器：检查更新、许可与本机信息都在客户端，未连接时
+  /// 设置页自己跳过服务端请求。
+  Future<void> _showSettings() async {
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => SettingsScreen(store: widget.store),
+      ),
+    );
+    if (mounted) setState(() {});
+  }
+
   /// 拿到服务器后进入浏览页；未配对先走配对。
   Future<void> _enterServer(DiscoveredServer server) async {
     var connection = widget.store.serverById(server.serverId);
@@ -150,6 +165,19 @@ class _HomeScreenState extends State<HomeScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
+      appBar: AppBar(
+        backgroundColor: PavlColors.background,
+        surfaceTintColor: Colors.transparent,
+        elevation: 0,
+        actions: [
+          IconButton(
+            tooltip: '设置',
+            onPressed: _showSettings,
+            icon: const Icon(Icons.settings_outlined),
+          ),
+          const SizedBox(width: 4),
+        ],
+      ),
       body: Center(
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 720),

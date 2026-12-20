@@ -408,7 +408,7 @@ icon and the native dialogs.
 
 ## License
 
-The code is original work released under the MIT license; see [LICENSE](LICENSE).
+The code is original work released under the **MIT + NO CLAUDE License (MITNC-1.0)**; see [LICENSE](LICENSE). The SPDX identifier is `LicenseRef-MITNC-1.0`. The terms build on MIT and exclude Anthropic, PBC, its affiliates, personnel acting on its behalf and automated systems operated for its benefit (including Claude and Claude Code) from every license and text-and-data-mining right; everyone else may use, modify, redistribute and sell the work freely. As stated upstream, this is a source-available license, not an OSI-approved open-source license, and GitHub reports it as `Other`.
 
 The same text is bundled inside the client as `client/assets/LICENSE.txt`, which is what
 Settings → About → License reads and displays, so it does not depend on `LICENSE.txt` still

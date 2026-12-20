@@ -227,7 +227,8 @@ PAVL-data 一起搬家。自动匹配只在片名高度吻合时才采纳，同�
 
 许可
 ----
-程序本体 MIT，完整条款见同目录的 LICENSE.txt。
+程序本体按 MITNC-1.0（MIT + NO CLAUDE License，SPDX：LicenseRef-MITNC-1.0）发布，
+完整条款见同目录的 LICENSE.txt。它属于 source-available 许可，不是 OSI 认可的开源许可。
 程序内含 lpinyin（BSD 2-Clause），用来把汉字转成拼音做排序；字典编进
 exe 里，运行时不加载外部文件，但再分发二进制时仍需随附其版权声明。
 LICENSE.txt 里还有 Dart 运行时的条款。
@@ -337,7 +338,7 @@ PAVL 客户端（Windows 便携版）
 ----
 本包内含 libmpv（LGPL-2.1-or-later，GPL 组件已关闭，动态链接使用）、
 MiSans 字体（Apache License 2.0）与 Flutter 运行时（BSD-3-Clause）。
-完整声明见同目录的 LICENSE.txt，也可以在设置页的「关于 → 许可」里
+程序本体按 MITNC-1.0（MIT + NO CLAUDE License）发布。完整声明见同目录的 LICENSE.txt，也可以在设置页的「关于 → 许可」里
 直接查看；字体许可全文在 data\\flutter_assets\\assets\\fonts\\ 下。
 
 Windows 安全提示
@@ -442,7 +443,7 @@ PAVL → 退出 PAVL。点 Dock 上的图标也能把窗口叫回来。
 ----
 本包内含 libmpv（LGPL-2.1-or-later，GPL 组件已关闭，动态链接使用）、
 MiSans 字体（Apache License 2.0）与 Flutter 运行时（BSD-3-Clause）。
-完整声明见同目录的 LICENSE.txt，字体许可全文在 PAVL.app 内的
+程序本体按 MITNC-1.0（MIT + NO CLAUDE License）发布。完整声明见同目录的 LICENSE.txt，字体许可全文在 PAVL.app 内的
 Contents/Frameworks/App.framework/Resources/flutter_assets/assets/fonts/ 下。
 
 服务端
