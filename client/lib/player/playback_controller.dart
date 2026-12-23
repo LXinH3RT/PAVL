@@ -10,6 +10,7 @@ library;
 
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
@@ -17,6 +18,7 @@ import 'package:wakelock_plus/wakelock_plus.dart';
 import '../api/pavl_client.dart';
 import '../store/app_store.dart';
 import '../util/app_log.dart';
+import 'audio_balance.dart';
 import 'track_prefs.dart';
 
 /// 播放器封装。
@@ -119,6 +121,87 @@ class PlaybackController {
   final _errorController = StreamController<String>.broadcast();
   Stream<String> get onError => _errorController.stream;
 
+  /// 用户调整音量后回调，用于把音量记在配置里，后续新播放沿用。
+  ///
+  /// 由播放页注入；拖动滑条时回调很密集，防抖与落盘由回调的持有方负责。
+  /// 默认无操作，测试或没有配置的调用方不用管。
+  void Function(double volume)? onVolumeChanged;
+
+  /// 最近一次用户设定的音量。
+  ///
+  /// 拖动滑条的过程中界面直接读它，不会因播放器属性回读有延迟而跳。
+  /// 初始值取本机记住的音量，旧版本没这一项时规整为 100。
+  late final ValueNotifier<double> volumeNotifier =
+      ValueNotifier<double>(normalizeVolume(store.volume));
+
+  /// 当前音量读数。
+  double get volume => volumeNotifier.value;
+
+  /// 把音量应用到播放器并记录最新设定。
+  ///
+  /// 写属性之前先更新 [volumeNotifier]：滑条听的是它，若等异步
+  /// setVolume 返回后才更新，中间几帧滑块会回弹。
+  Future<void> setVolume(double volume) async {
+    final next = normalizeVolume(volume);
+    volumeNotifier.value = next;
+    onVolumeChanged?.call(next);
+    await _applyVolume(next);
+  }
+
+  Future<void> _applyVolume(double volume) async {
+    try {
+      await _player.setVolume(volume);
+    } catch (error) {
+      logLine('play', '设置音量失败：$error');
+    }
+  }
+
+  /// 每次新播放（首次、上一个/下一个、自动连播）都新建播放器，libmpv
+  /// 的音量随之回到 100；所以开始拉流前把记住的音量写回去，用户调过的
+  /// 大小就跟着每部片走。
+  ///
+  /// 失败只记日志：音量设不上不该拦住播放。
+  Future<void> _restoreVolume() async {
+    final volume = volumeNotifier.value;
+    try {
+      await _player.setVolume(volume);
+      logLine('play', '沿用上次音量 $volume');
+    } catch (error) {
+      logLine('play', '恢复音量失败：$error');
+    }
+  }
+
+  /// 按设置安装或跳过音量平衡滤镜。
+  ///
+  /// 必须在 `open` 之前写入：`af` 是播放器属性，素材加载时滤镜图就要在。
+  /// `setProperty` 不返回 mpv 错误码，所以写入后再读一次 `af` 确认属性确实
+  /// 生效；读不到就只记日志、按原始音轨继续，不让均衡失败拦住播放。
+  /// 只支持带 acompressor / alimiter 的随包 libmpv（见 third_party 下的
+  /// 两个平台库）；旧版只有 equalizer 的内核会在这里明确记下未生效。
+  Future<void> _applyAudioBalance() async {
+    final af = audioBalanceFilter(store.audioBalance);
+    if (af == null) {
+      logLine('play', '音量平衡：设置已关闭');
+      return;
+    }
+    final platform = _player.platform;
+    if (platform is! NativePlayer) {
+      logLine('play', '音量平衡：当前播放后端不支持，跳过');
+      return;
+    }
+    try {
+      await platform.setProperty('af', af);
+      final applied = await platform.getProperty('af');
+      if (applied.isEmpty) {
+        logLine('play', '音量平衡：播放内核未接受滤镜，按原始音轨播放');
+        return;
+      }
+      logLine('play', '音量平衡：已启用（压缩 + 限幅）');
+    } catch (error) {
+      logLine('play', '音量平衡：启用失败，按原始音轨播放：$error');
+    }
+  }
+
   void _init() {
     _subscriptions.add(_player.stream.position.listen((value) {
       position = value;
@@ -195,6 +278,11 @@ class PlaybackController {
     // 不经过命令队列。
     final resume = (startAt != null && startAt > Duration.zero) ? startAt : null;
     try {
+      // 先写回记住的音量再开流：Player 是新建的，默认音量 100。
+      // 放在这里而不是构造时，是为了让「写属性 → loadfile」有确定的先后，
+      // 不依赖两个异步初始化任务谁先完成。
+      await _restoreVolume();
+      await _applyAudioBalance();
       await _player.open(
         Media(
           uri.toString(),
@@ -519,7 +607,6 @@ class PlaybackController {
   Future<void> pause() => _player.pause();
   Future<void> togglePlay() => _player.playOrPause();
   Future<void> seek(Duration to) => _player.seek(to);
-  Future<void> setVolume(double volume) => _player.setVolume(volume.clamp(0, 100));
 
   /// 播放结束：上报完成状态，并回写媒体信息。
   Future<void> _onPlaybackCompleted() async {

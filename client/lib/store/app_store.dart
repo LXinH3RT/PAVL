@@ -7,6 +7,8 @@ library;
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
+
 import '../api/pavl_client.dart';
 
 // 偏好的进出都要经过协议层和服务端，模型统一放在那里。这里再导出一次，
@@ -148,6 +150,16 @@ class AppStore {
   /// 私人收藏，不希望客户端一打开就看到一堆从网上抓来的简介。
   bool useScrape = false;
 
+  /// 用户最后一次调整的音量（0~100）。每部片都新建 Player，libmpv 默认
+  /// 回到 100，所以要在本机记住；新播放沿用这个值，而不是每次重新默认。
+  double volume = 100.0;
+
+  /// 是否在播放时均衡影片内容的响度。
+  ///
+  /// 默认开启：对白很轻、突然爆响的片源在原始音量下很难听，压缩器会压低
+  /// 峰值并抬起中低电平。想保留原始动态或做听感对比时可以关掉。
+  bool audioBalance = true;
+
   static AppStore? _instance;
 
   /// 载入单例。
@@ -162,6 +174,14 @@ class AppStore {
     final store = AppStore._(file);
     await store._read();
     _instance = store;
+    return store;
+  }
+
+  /// 从指定配置文件载入一个独立的实例（不经过单例缓存，供测试用）。
+  @visibleForTesting
+  static Future<AppStore> loadFromFile(File file) async {
+    final store = AppStore._(file);
+    await store._read();
     return store;
   }
 
@@ -198,6 +218,8 @@ class AppStore {
     crossDeviceProgress = json['crossDeviceProgress'] as bool? ?? false;
     rememberTracks = json['rememberTracks'] as bool? ?? true;
     useScrape = json['useScrape'] as bool? ?? false;
+    volume = normalizeVolume(json['volume']);
+    audioBalance = json['audioBalance'] as bool? ?? true;
 
     final rawServers = json['servers'];
     if (rawServers is List) {
@@ -228,7 +250,29 @@ class AppStore {
     return '$now-$random';
   }
 
-  Future<void> save() async {
+  /// 上一次写盘的完成信号。配置只有一份 JSON 文件，播放时防抖保存音量
+  /// 可能和别的入口（如改设置、记音轨偏好）几乎同时触发；两次写盘都用
+  /// 同一个 `.tmp` 再 rename，并发执行时后者会找不到已被前者挪走的临时
+  /// 文件。这里把所有写盘排成队列，后一次在前一次结束（无论成败）后
+  /// 再写，并且总是写当时内存里的最新值。
+  Future<void> _saving = Future<void>.value();
+
+  Future<void> save() {
+    final previous = _saving;
+    late final Future<void> current;
+    current = () async {
+      try {
+        await previous;
+      } catch (_) {
+        // 前一次失败由它自己的调用方处理，这一次照常写最新值。
+      }
+      await _write();
+    }();
+    _saving = current;
+    return current;
+  }
+
+  Future<void> _write() async {
     final json = <String, Object?>{
       'deviceId': deviceId,
       'deviceName': deviceName,
@@ -236,6 +280,8 @@ class AppStore {
       'crossDeviceProgress': crossDeviceProgress,
       'rememberTracks': rememberTracks,
       'useScrape': useScrape,
+      'volume': volume,
+      'audioBalance': audioBalance,
       'servers': servers.map((e) => e.toJson()).toList(),
       'trackPreferences': trackPreferences.map(
         (key, value) => MapEntry(key, value.toJson()),
@@ -261,6 +307,14 @@ class AppStore {
 
   TrackPreference? trackPreference(String serverId, String path) =>
       trackPreferences[prefKey(serverId, path)];
+
+  /// 只在内存里记下调整后的音量，不立刻写盘。
+  ///
+  /// 拖动滑条时每帧都会触发，由播放页防抖后统一调 [save]；内存中的值
+  /// 始终最新，所以调完音量马上切下一个视频也能读到。
+  void recordVolume(double value) {
+    volume = normalizeVolume(value);
+  }
 
   /// 这台服务器上记住了多少部片。
   int trackPreferenceCount(String serverId) {
@@ -312,4 +366,15 @@ class AppStore {
     if (lastServerId == serverId) lastServerId = null;
     await save();
   }
+}
+
+/// 把配置里的音量值规整到 0~100。
+///
+/// 旧版本没有这一项、配置被手改坏或写进 NaN 时都回到 100：
+/// 宁可沿用默认，也不能让滑块拿到非法值。
+double normalizeVolume(Object? raw) {
+  if (raw is! num) return 100.0;
+  final value = raw.toDouble();
+  if (!value.isFinite) return 100.0;
+  return value.clamp(0.0, 100.0);
 }

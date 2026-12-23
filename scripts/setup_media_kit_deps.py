@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
-"""预置 media_kit 在 Windows 平台上需要的两个二进制包。
+"""预置 PAVL Windows 客户端需要的原生二进制包（libmpv / ANGLE）。
 
 为什么需要这个脚本
 ------------------
-media_kit_libs_windows_video 的 CMakeLists.txt 用 `file(DOWNLOAD)` 从 GitHub
-Release 拉取 libmpv 与 ANGLE 两个压缩包。在没有代理、代理拦截、或网络抖动的
+client/third_party/media_kit_libs_windows_video 的 CMakeLists.txt 用
+`file(DOWNLOAD)` 从 GitHub Release 拉取 libmpv 与 ANGLE 两个压缩包。
+在没有代理、代理拦截、或网络抖动的
 环境下，`file(DOWNLOAD)` 可能**静默地写出一个 0 字节文件**，随后 MD5 校验失败，
 报出误导性极强的错误：
 
@@ -43,14 +44,18 @@ from pathlib import Path
 
 PACKAGES = [
     {
+        # media_kit 原本随包的 2023 旧构建没有 acompressor / alimiter，
+        # 播放时「音量平衡」会明确记日志但不生效；这里必须与 CMakeLists.txt
+        # 的 LIBMPV 一致。
         "name": "libmpv",
-        "filename": "mpv-dev-x86_64-20230924-git-652a1dd.7z",
+        "filename": "mpv-dev-lgpl-x86_64-20261222-git-af4a2cd749.7z",
         "url": (
-            "https://github.com/media-kit/libmpv-win32-video-build/"
-            "releases/download/2023-09-24/mpv-dev-x86_64-20230924-git-652a1dd.7z"
+            "https://github.com/zhongfly/mpv-winbuild/"
+            "releases/download/2026-12-22-af4a2cd749/"
+            "mpv-dev-lgpl-x86_64-20261222-git-af4a2cd749.7z"
         ),
-        "md5": "a832ef24b3a6ff97cd2560b5b9d04cd8",
-        "size": 8_785_710,
+        "md5": "af98eb79143f21e9372e9175249704a4",
+        "size": 29_818_646,
     },
     {
         "name": "ANGLE",
@@ -64,7 +69,7 @@ PACKAGES = [
     },
 ]
 
-# 按顺序尝试。ghfast.top 实测 4~5 秒下完，gh-proxy.com 可用但慢约 4 倍。
+# 按顺序尝试。镜像可能临时解析失败或变慢，每个候选都必须通过校验。
 # 注意 ghproxy.cn 会返回 HTTP 200 却只有 6990 字节的错误页，看起来「成功」
 # 实则内容错误 —— 所以每个候选都必须过 MD5，不能只看状态码。
 MIRROR_PREFIXES = [

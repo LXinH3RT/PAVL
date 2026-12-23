@@ -86,6 +86,13 @@ class _PlayerScreenState extends State<PlayerScreen> {
   void dispose() {
     _generation++;
     _hideTimer?.cancel();
+    // 音量落盘还没到点时退出播放页：先把记下的值同步进内存，再立刻写盘，
+    // 不等防抖计时器——dispose 返回后组件已卸载，计时器也不再可靠。
+    if (_volumeSaveTimer != null) {
+      _volumeSaveTimer!.cancel();
+      _volumeSaveTimer = null;
+      unawaited(_saveVolume());
+    }
     final controller = _controller;
     _controller = null;
     // dispose 里要上报最后一次进度，不能 await，用 unawaited 让它跑完。
@@ -143,6 +150,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
         if (!mounted || generation != _generation) return;
         setState(() => _error = message);
       });
+      controller.onVolumeChanged = _rememberVolume;
 
       setState(() {
         _detail = detail;
@@ -214,6 +222,31 @@ class _PlayerScreenState extends State<PlayerScreen> {
     setState(() => _path = path);
     if (controller != null) unawaited(controller.dispose());
     await _load(askResume: false);
+  }
+
+  /// 记住用户调整后的音量：内存里立刻生效，后续新播放都沿用，写盘合并防抖。
+  ///
+  /// 拖动滑条每帧都会触发回调，不能每次都写配置；只更新内存里的值，停止
+  /// 调整 [_volumeSaveDelay] 后再落盘一次，调完马上切下一个也能读到最新值。
+  Timer? _volumeSaveTimer;
+  static const Duration _volumeSaveDelay = Duration(milliseconds: 400);
+
+  void _rememberVolume(double volume) {
+    widget.store.recordVolume(volume);
+    _volumeSaveTimer?.cancel();
+    _volumeSaveTimer = Timer(_volumeSaveDelay, () {
+      unawaited(_saveVolume());
+    });
+  }
+
+  /// 写盘。计时器与退出时的立即落盘可能几乎同时触发，[AppStore.save]
+  /// 会把同一份配置的多次写入排成队列，这里不必再自己防并发。
+  Future<void> _saveVolume() async {
+    try {
+      await widget.store.save();
+    } catch (error) {
+      logLine('ui', '保存音量失败：$error');
+    }
   }
 
   void _playPrevious() {
@@ -328,11 +361,11 @@ class _PlayerScreenState extends State<PlayerScreen> {
         _showControls();
         return KeyEventResult.handled;
       case LogicalKeyboardKey.arrowUp:
-        unawaited(controller.setVolume(_controller!.player.state.volume + 5));
+        unawaited(controller.setVolume(controller.volume + 5));
         _showControls();
         return KeyEventResult.handled;
       case LogicalKeyboardKey.arrowDown:
-        unawaited(controller.setVolume(controller.player.state.volume - 5));
+        unawaited(controller.setVolume(controller.volume - 5));
         _showControls();
         return KeyEventResult.handled;
       case LogicalKeyboardKey.keyF:

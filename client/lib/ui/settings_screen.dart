@@ -310,6 +310,19 @@ class _SettingsScreenState extends State<SettingsScreen> {
               () => widget.store.rememberTracks = value,
             ),
           ),
+          SwitchListTile(
+            key: const ValueKey('audio-balance-switch'),
+            value: widget.store.audioBalance,
+            title: const Text('音量平衡'),
+            subtitle: const Text(
+              '自动压低过响的音效与配乐、抬高低音量片段，减少不同影片或场景之间'
+              '的音量突变。会缩小声音的动态范围；想保留原始动态时可以关掉，'
+              '音量滑块仍可照常调整。',
+            ),
+            onChanged: (value) => _persist(
+              () => widget.store.audioBalance = value,
+            ),
+          ),
           // 存储位置只做告知，不提供切换：跟着哪一边由服务端形态决定。
           ListTile(
             title: const Text('配置存储位置'),

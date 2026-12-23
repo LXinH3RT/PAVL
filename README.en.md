@@ -82,8 +82,18 @@ Which formats play is a property of the client, not of the server.
    not requested again.
 
 Keyboard controls while playing: `Space` play/pause, `←` `→` seek back/forward 10 seconds,
-`↑` `↓` volume ±5, `F` fullscreen, `PageUp` / `PageDown` previous / next video in the same
-folder, `Esc` leave fullscreen (or go back when not fullscreen).
+`↑` `↓` volume ±5, `F` fullscreen, `Esc` leaves fullscreen; previous / next video in the same
+folder is `PageUp` / `PageDown` on Windows and Linux, and `Fn+↑` / `Fn+↓` on Mac keyboards without
+dedicated Page keys (full-size keyboards accept `PageUp` / `PageDown` as well). The toolbar button
+tooltips show the keys for the current platform.
+
+Volume is remembered per device (stored as `volume`, 0-100, in `PAVL-data/client.json`): a newly opened video, the previous / next buttons, auto-play of the next episode and a client restart all keep the last level instead of returning to 100.
+
+Volume balance is on by default (local setting `audioBalance`, which can be turned off under
+Settings → Playback): a compressor and limiter bring sudden loud effects and music down and lift
+quiet passages, so that switching films or scenes no longer jumps in level. It only narrows the
+dynamic range — it is not an exact per-title LUFS normalisation and it does not change the volume
+readout you set. Disable it to hear the original dynamics; the change applies the next time a video is opened.
 
 **Client** (macOS)
 
@@ -302,12 +312,15 @@ need the extra step.
 python scripts/setup_media_kit_deps.py    # pre-fetch libmpv and ANGLE
 cd client
 flutter pub get
-flutter build windows --release --dart-define=PAVL_VERSION=0.2.6
+flutter build windows --release --dart-define=PAVL_VERSION=0.2.7
 ```
 
-`setup_media_kit_deps.py` downloads the libmpv and ANGLE prebuilt packages that media_kit needs into the
+`setup_media_kit_deps.py` downloads the libmpv and ANGLE prebuilt packages PAVL uses into the
 expected location, so that the CMake build does not have to fetch them itself. Behind a proxy or on a
-slow connection this step is what prevents the build from failing with an integrity error.
+slow connection this step is what prevents the build from failing with an integrity error. libmpv is
+the zhongfly LGPL build pinned in `client/third_party/media_kit_libs_windows_video` (with
+`acompressor` / `alimiter` filters), not the older archive from the upstream media_kit package; do not
+overwrite that directory with the stock dependency.
 
 The version lives in `pubspec.yaml`, but Flutter does not compile it into the binary, so the "about"
 section of the settings page gets it through `--dart-define=PAVL_VERSION=x.y.z` at build time. Omitting
@@ -319,11 +332,14 @@ the flag does not break the build; the page just falls back to the default value
 ```
 cd client
 flutter pub get
-flutter build macos --release --dart-define=PAVL_VERSION=0.2.6
+flutter build macos --release --dart-define=PAVL_VERSION=0.2.7
 ```
 
-On macOS the libmpv frameworks are fetched by `media_kit_libs_macos_video` during `pod install`, so no
-extra script is needed. Recent Xcode releases only accept deployment targets of 12.0 or later (27.2
+On macOS the libmpv frameworks are fetched from kuraku-libmpv during `pod install` by the modified
+`client/third_party/media_kit_libs_macos_video` (also with the compressor and limiter filters), so no
+extra script is needed. If GitHub is slow, pre-place the archive under that package's
+`macos/.cache/xcframeworks/` directory; the file name is in its `macos/Makefile`. Recent Xcode
+releases only accept deployment targets of 12.0 or later (27.2
 supports 12.0 through 27.2.x) while the dependency podspecs still declare 10.9, so the `post_install`
 hook in `macos/Podfile` raises every pod to 12.0. Do not remove it: without it each `pod install`
 writes the old values back and the build fails.
@@ -417,9 +433,12 @@ byte-identical before packaging.
 
 Third-party components bundled with the client:
 
-* **libmpv** (LGPL-2.1-or-later). The build shipped with the client has its GPL components disabled and
-  links libmpv dynamically; `libmpv-2.dll` and its companion libraries under `client/` are this
-  component.
+* **libmpv** (mpv itself under LGPL-2.1-or-later. The Windows build is zhongfly's LGPL build with FFmpeg
+  statically linked under LGPLv3, so that combined library is distributed under LGPL-3.0-or-later. The
+  macOS build uses kuraku-libmpv's rebuilt Avfilter; its mpv and FFmpeg components are under
+  LGPL-2.1-or-later). The shipped builds have their GPL components disabled
+  and link libmpv dynamically. Versions, sources and upstream links are listed in the third-party section
+  of [LICENSE](LICENSE), together with the full GPL-3.0 / LGPL-3.0 / LGPL-2.1 texts.
 * **UI font MiSans**, distributed under the Apache License 2.0. The full variable font `MiSansVF.ttf` is
   bundled without subsetting or modification; the license requires keeping the license and notice files
   with any redistribution, and both are in the repository:

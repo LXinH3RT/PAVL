@@ -1,7 +1,7 @@
 name: pavl_client
 description: "PAVL — Play All Videos in Lan，局域网跨设备视频播放器客户端"
 publish_to: 'none'
-version: 0.2.6+8
+version: 0.2.7+9
 
 environment:
   sdk: ^3.6.2
@@ -54,3 +54,16 @@ flutter:
     - family: MiSans
       fonts:
         - asset: assets/fonts/MiSansVF.ttf
+
+# PAVL 自维护的 media_kit 原生库包（位于 client/third_party/）：
+#   - media_kit_libs_windows_video：换成带 acompressor / alimiter 的
+#     zhongfly LGPL libmpv（mpv 0.42），否则「音量平衡」滤镜不可用；
+#   - media_kit_libs_macos_video：换成 kuraku-libmpv 的 Avfilter 重建包，
+#     为 arm64 + x86_64 提供同一组滤镜。
+# 两者只改了库包版本与下载地址/校验值（Windows 另补了归档切换时重新解压的
+# 保护），且 pin 了上游版本号，避免与 media_kit 的传递依赖冲突。
+dependency_overrides:
+  media_kit_libs_windows_video:
+    path: third_party/media_kit_libs_windows_video
+  media_kit_libs_macos_video:
+    path: third_party/media_kit_libs_macos_video

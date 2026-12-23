@@ -84,7 +84,7 @@ CLIENT_DIR = ROOT / "client" / "build" / "windows" / "x64" / "runner" / "Release
 MACOS_APP = (
     ROOT / "client" / "build" / "macos" / "Build" / "Products" / "Release" / "PAVL.app"
 )
-VERSION = "0.2.6"
+VERSION = "0.2.7"
 
 # 命名规则见模块说明。软件名固定，其它三段由平台与角色拼出来。
 APP_NAME = "PAVL"
@@ -157,7 +157,7 @@ PAVL 服务端
     更换共享目录…
     重新生成 PIN（旧设备需重新配对）
     ─────────────
-版本 v0.2.6 · 检查更新
+版本 v0.2.7 · 检查更新
     ─────────────
     退出
 
@@ -336,7 +336,8 @@ PAVL 客户端（Windows 便携版）
 
 许可
 ----
-本包内含 libmpv（LGPL-2.1-or-later，GPL 组件已关闭，动态链接使用）、
+本包内含 libmpv（mpv 为 LGPL-2.1-or-later；本包为 zhongfly LGPL 构建、FFmpeg 以 LGPLv3 静态链接，
+组合库按 LGPL-3.0-or-later 分发，GPL 组件已关闭，动态链接使用）、
 MiSans 字体（Apache License 2.0）与 Flutter 运行时（BSD-3-Clause）。
 程序本体按 MITNC-1.0（MIT + NO CLAUDE License）发布。完整声明见同目录的 LICENSE.txt，也可以在设置页的「关于 → 许可」里
 直接查看；字体许可全文在 data\\flutter_assets\\assets\\fonts\\ 下。
@@ -441,7 +442,8 @@ PAVL → 退出 PAVL。点 Dock 上的图标也能把窗口叫回来。
 
 许可
 ----
-本包内含 libmpv（LGPL-2.1-or-later，GPL 组件已关闭，动态链接使用）、
+本包内含 libmpv（mpv 与重建的 FFmpeg 组件均按 LGPL-2.1-or-later 分发，GPL 组件已关闭，
+动态链接使用；构建来自 kuraku-libmpv v0.6.0-kuraku.2）、
 MiSans 字体（Apache License 2.0）与 Flutter 运行时（BSD-3-Clause）。
 程序本体按 MITNC-1.0（MIT + NO CLAUDE License）发布。完整声明见同目录的 LICENSE.txt，字体许可全文在 PAVL.app 内的
 Contents/Frameworks/App.framework/Resources/flutter_assets/assets/fonts/ 下。

@@ -4,11 +4,16 @@
 /// media_kit 的原生初始化，单元测试环境没有这些。
 library;
 
+import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pavl_client/api/pavl_client.dart';
+import 'package:pavl_client/player/audio_balance.dart';
 import 'package:pavl_client/player/folder_playlist.dart';
+import 'package:pavl_client/store/app_store.dart';
+import 'package:pavl_client/ui/widgets/control_bar.dart';
 import 'package:pavl_client/util/app_log.dart';
 
 void main() {
@@ -247,6 +252,218 @@ void main() {
       expect(actual.length, expected.length,
           reason: '两份许可证长度不同');
       expect(actual, equals(expected), reason: '两份许可证内容不同');
+    });
+  });
+
+  // 音量面板的读数在 Windows 高 DPI + 系统文字放大下曾把「100」折成两行
+  // （固定 32 逻辑像素放不下放大后的三位数）。这里用与桌面端一致的高像素比
+  // 和接近 Windows 150% 文字缩放，确认 100 不折行且读数宽度会随字号撑开。
+  group('音量读数', () {
+    Future<Size> measure(
+      WidgetTester tester, {
+      required int volume,
+      required double textScale,
+    }) async {
+      tester.view.physicalSize = const Size(1600, 800);
+      tester.view.devicePixelRatio = 2.0;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: MediaQuery(
+            data: MediaQueryData(
+              size: const Size(1600, 800),
+              devicePixelRatio: 2.0,
+              textScaler: TextScaler.linear(textScale),
+            ),
+            child: Scaffold(
+              body: Center(
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [VolumeReadout(volume: volume.toDouble())],
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      return tester.getSize(find.byType(VolumeReadout));
+    }
+
+    testWidgets('100 在高分屏与放大字号下仍单行显示', (tester) async {
+      final size = await measure(tester, volume: 100, textScale: 1.5);
+      // fontSize 12 × 1.5 = 18，行高约 21；单行高度不会再乘出第二行。
+      expect(size.height, lessThan(32), reason: '100 折成了两行：$size');
+      expect(size.width, greaterThanOrEqualTo(32), reason: '读数没有最小宽度占位：$size');
+    });
+
+    testWidgets('字号放大后读数宽度撑开，不依赖固定宽度', (tester) async {
+      final normal = await measure(tester, volume: 100, textScale: 1.0);
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+      final enlarged = await measure(tester, volume: 100, textScale: 2.0);
+      expect(enlarged.width, greaterThan(normal.width),
+          reason: '固定宽度会在放大字号下把数字挤出/折行（normal=$normal enlarged=$enlarged）');
+      expect(enlarged.height, lessThan(48), reason: '放大两倍仍应单行：$enlarged');
+    });
+  });
+
+  // 音量是每台设备记一次、所有视频共用的本机设置：新视频新建 Player 后
+  // 应沿用上次调整的大小，而不是回到 libmpv 默认的 100。旧配置里没有
+  // volume 这一项时要平滑迁移到 100，坏值不能把滑块弄崩。
+  group('音量持久化', () {
+    late Directory tmp;
+    late File file;
+
+    setUp(() async {
+      tmp = await Directory.systemTemp.createTemp('pavl_volume_test_');
+      file = File('${tmp.path}${Platform.pathSeparator}client.json');
+    });
+
+    tearDown(() async {
+      if (await tmp.exists()) await tmp.delete(recursive: true);
+    });
+
+    test('旧配置没有 volume 时默认 100', () async {
+      await file.writeAsString(jsonEncode({'deviceId': 'dev-1', 'deviceName': 'n'}));
+      final store = await AppStore.loadFromFile(file);
+      expect(store.volume, 100.0);
+    });
+
+    test('坏值、越界与 NaN 都规整到安全范围', () {
+      expect(normalizeVolume('loud'), 100.0);
+      expect(normalizeVolume(null), 100.0);
+      expect(normalizeVolume(double.nan), 100.0);
+      expect(normalizeVolume(double.infinity), 100.0);
+      expect(normalizeVolume(-20), 0.0);
+      expect(normalizeVolume(180), 100.0);
+      expect(normalizeVolume(37.5), 37.5);
+    });
+
+    test('调整后的音量写盘并能在新实例读回', () async {
+      await file.writeAsString(jsonEncode({'deviceId': 'dev-1', 'deviceName': 'n'}));
+      final store = await AppStore.loadFromFile(file);
+      store.recordVolume(42);
+      await store.save();
+      expect(store.volume, 42.0);
+
+      final reloaded = await AppStore.loadFromFile(file);
+      expect(reloaded.volume, 42.0);
+
+      final raw = jsonDecode(await file.readAsString()) as Map<String, dynamic>;
+      expect(raw['volume'], 42.0);
+      expect(raw['deviceId'], 'dev-1', reason: '写音量不能丢掉其它配置');
+    });
+
+    test('recordVolume 只改内存、不写盘，越界会被钳住', () async {
+      await file.writeAsString(jsonEncode({'deviceId': 'dev-1', 'volume': 55}));
+      final store = await AppStore.loadFromFile(file);
+      final before = await file.readAsString();
+
+      store.recordVolume(35);
+      expect(store.volume, 35.0);
+      expect(await file.readAsString(), before, reason: '防抖落盘之前不该写文件');
+
+      store.recordVolume(300);
+      expect(store.volume, 100.0);
+      store.recordVolume(-5);
+      expect(store.volume, 0.0);
+    });
+
+    test('连续多次 save 会排队写完，最终文件是最后一次的值', () async {
+      await file.writeAsString(jsonEncode({'deviceId': 'dev-1', 'volume': 100}));
+      final store = await AppStore.loadFromFile(file);
+      // 模拟拖动滑条时的密集保存：不等前一次写完就连续触发。
+      store.recordVolume(80);
+      final first = store.save();
+      store.recordVolume(62);
+      final second = store.save();
+      store.recordVolume(45);
+      final third = store.save();
+      await Future.wait([first, second, third]);
+
+      final raw = jsonDecode(await file.readAsString()) as Map<String, dynamic>;
+      expect(raw['volume'], 45.0);
+      expect(File('${file.path}.tmp').existsSync(), isFalse);
+
+      final reloaded = await AppStore.loadFromFile(file);
+      expect(reloaded.volume, 45.0);
+    });
+  });
+
+  // 音量平衡是内容层的动态范围处理，不是把用户音量改大或改小。这里锁住
+  // 滤镜链的意图：开启时写入带压缩与限幅的 lavfi 图，关闭时不安装；并确认
+  // 这个本机开关在旧配置里默认开启、能写盘读回，且不影响同文件里的音量。
+  group('音量平衡', () {
+    late Directory tmp;
+    late File file;
+
+    setUp(() async {
+      tmp = await Directory.systemTemp.createTemp('pavl_balance_test_');
+      file = File('${tmp.path}${Platform.pathSeparator}client.json');
+    });
+
+    tearDown(() async {
+      if (await tmp.exists()) await tmp.delete(recursive: true);
+    });
+
+    test('开启时使用压缩加限幅的滤镜链，关闭时不装滤镜', () {
+      final af = audioBalanceFilter(true);
+      expect(af, isNotNull);
+      expect(af, startsWith('lavfi=['));
+      expect(af, endsWith(']'));
+      expect(af, contains('acompressor'));
+      expect(af, contains('alimiter'));
+      expect(af, contains('makeup=8'));
+      expect(af, contains('level=false'));
+      expect(audioBalanceGraph, isNot(contains('dynaudnorm')));
+      expect(audioBalanceGraph, isNot(contains('loudnorm')));
+      expect(audioBalanceFilter(false), isNull);
+    });
+
+    test('旧配置没有 audioBalance 时默认开启', () async {
+      await file.writeAsString(
+        jsonEncode({'deviceId': 'dev-1', 'volume': 55}),
+      );
+      final store = await AppStore.loadFromFile(file);
+      expect(store.audioBalance, isTrue);
+      expect(store.volume, 55.0, reason: '旧配置的音量不能被重置');
+    });
+
+    test('关闭后写盘并在新实例读回，音量保持原值', () async {
+      await file.writeAsString(
+        jsonEncode({'deviceId': 'dev-1', 'volume': 42}),
+      );
+      final store = await AppStore.loadFromFile(file);
+      store.audioBalance = false;
+      await store.save();
+
+      final raw = jsonDecode(await file.readAsString()) as Map<String, dynamic>;
+      expect(raw['audioBalance'], isFalse);
+      expect(raw['volume'], 42.0);
+
+      final reloaded = await AppStore.loadFromFile(file);
+      expect(reloaded.audioBalance, isFalse);
+      expect(reloaded.volume, 42.0);
+    });
+  });
+
+  // 控制条按钮的 tooltip 会带上快捷键。Mac 笔记本与紧凑型键盘没有独立的
+  // PageUp / PageDown 键，对应操作是 Fn+↑ / Fn+↓，提示不能照搬 PC 键名；
+  // Windows 上则保持常见的 PageUp / PageDown。
+  group('切换视频的快捷键提示', () {
+    test('macOS 显示 Fn+↑ / Fn+↓，不出现 PageUp / PageDown', () {
+      expect(previousVideoShortcutHint(TargetPlatform.macOS), 'Fn+↑');
+      expect(nextVideoShortcutHint(TargetPlatform.macOS), 'Fn+↓');
+    });
+
+    test('Windows 与 Linux 仍显示 PageUp / PageDown', () {
+      for (final platform in [
+        TargetPlatform.windows,
+        TargetPlatform.linux,
+      ]) {
+        expect(previousVideoShortcutHint(platform), 'PageUp');
+        expect(nextVideoShortcutHint(platform), 'PageDown');
+      }
     });
   });
 }

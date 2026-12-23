@@ -76,7 +76,13 @@ PAVL 把这件事拆成两半：
 3. 第一次连需要输入服务端托盘菜单里显示的 6 位 PIN，配对一次后不再询问。
 
 播放时的键盘操作：`空格` 播放 / 暂停，`←` `→` 后退 / 前进 10 秒，`↑` `↓` 音量 ±5，
-`F` 全屏，`PageUp` / `PageDown` 上一个 / 下一个视频，`Esc` 退出全屏（非全屏时返回上一页）。
+`F` 全屏，`Esc` 退出全屏（非全屏时返回上一页）。
+上一个 / 下一个视频在 Windows 上是 `PageUp` / `PageDown`；macOS 上没有独立的这两个键，
+对应 `Fn+↑` / `Fn+↓`（全尺寸键盘上的 `PageUp` / `PageDown` 同样可用）。控制条按钮的悬浮提示会按平台显示对应的键。
+
+音量是本机记住的设置（存在 `PAVL-data/client.json` 的 `volume`，0–100）：新开始一部电影、切上一个 / 下一个、自动连播以及重启客户端后都沿用上次调整的大小，不再回到 100。
+
+「音量平衡」默认开启（本机设置 `audioBalance`，在「设置 → 播放」里可以关掉）：播放时用压缩器与限幅器压低突然变响的音效、配乐，抬高低音量片段，减少不同影片或同一部片不同场景之间的音量突变。它只是动态范围处理，不会把每部片精确归一化到同一响度，也不会改动你设定的音量读数；想听原始动态时关掉即可，下一次打开视频生效。
 
 **macOS 客户端**
 
@@ -271,24 +277,28 @@ pywin32 把 `client/windows/runner/resources/app_icon.ico` 写进 exe 的 `RT_IC
 python scripts/setup_media_kit_deps.py    # 预置 libmpv 与 ANGLE
 cd client
 flutter pub get
-flutter build windows --release --dart-define=PAVL_VERSION=0.2.6
+flutter build windows --release --dart-define=PAVL_VERSION=0.2.7
 ```
 
-`setup_media_kit_deps.py` 会把 media_kit 需要的 libmpv / ANGLE 预编译包下载到指定位置，避免
-CMake 在构建时联网下载失败。国内网络下这一步尤其必要。
+`setup_media_kit_deps.py` 会把 PAVL 使用的 libmpv / ANGLE 预编译包下载到指定位置，避免
+CMake 在构建时联网下载失败。国内网络下这一步尤其必要。libmpv 用的是
+`client/third_party/media_kit_libs_windows_video` 里切过的 zhongfly LGPL 构建
+（带 `acompressor` / `alimiter` 滤镜），不再是 media_kit 原包里的旧版；升级依赖时不要把它覆盖回去。
 
 **客户端**（macOS，在 Mac 上执行）
 
 ```
 cd client
 flutter pub get
-flutter build macos --release --dart-define=PAVL_VERSION=0.2.6
+flutter build macos --release --dart-define=PAVL_VERSION=0.2.7
 ```
 
 版本号写在 `pubspec.yaml` 里，但 Flutter 不会把它编进代码，所以设置页的「关于」要显示版本时
 得靠 `--dart-define` 注入。漏掉这个参数不会导致构建失败，只是「关于」里显示回落到默认值。
 
-macOS 上 libmpv 由 `media_kit_libs_macos_video` 在 `pod install` 阶段自动下载，不需要额外脚本。
+macOS 上 libmpv 由 `client/third_party/media_kit_libs_macos_video` 在 `pod install` 阶段从
+kuraku-libmpv 下载 xcframework（同样带压缩与限幅滤镜），不需要额外脚本。如果 GitHub 下载慢，可先把
+压缩包放到该包的 `macos/.cache/xcframeworks/` 目录下，文件名见其 `macos/Makefile`。
 新版 Xcode 只接受 12.0 及以上的部署目标（实测 27.2 支持区间为 12.0 至 27.2.x），而依赖的
 podspec 仍写着 10.9，`macos/Podfile` 里的 `post_install` 会逐 target 覆盖成 12.0——这一项不要删，
 否则每次 `pod install` 都会把旧值写回去并导致编译失败。
@@ -374,8 +384,11 @@ MiSans（Apache 2.0）都要求再分发时随附版权声明，而用户拿到�
 
 客户端内含的第三方组件：
 
-* **libmpv**（LGPL-2.1-or-later）。随客户端分发的构建已关闭 GPL 组件，通过动态链接使用；
-  `client/` 目录下的 `libmpv-2.dll` 与相关动态库即为此组件。
+* **libmpv**（mpv 本体 LGPL-2.1-or-later。Windows 使用 zhongfly LGPL 构建、FFmpeg 以 LGPLv3
+  静态链接，分发时组合库按 LGPL-3.0-or-later；macOS 使用 kuraku-libmpv 重建的 Avfilter，
+  mpv 与 FFmpeg 组件按 LGPL-2.1-or-later 分发）。
+  随客户端分发的构建已关闭 GPL 组件，通过动态链接使用；具体版本、来源与源码地址见 [LICENSE](LICENSE)
+  的第三方组件段，GPL-3.0 / LGPL-3.0 / LGPL-2.1 全文也随许可一并附上。
 * **界面字体 MiSans**，按 Apache License 2.0 随程序分发。打包的是完整可变字体
   `MiSansVF.ttf`，未做子集化或改刻；许可证要求再分发时保留许可与声明，两者都在仓库里：
   * `client/assets/fonts/MiSans-LICENSE.txt` —— Apache License 2.0 全文

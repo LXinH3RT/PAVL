@@ -7,10 +7,22 @@ library;
 
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import '../../app.dart';
 import '../../player/playback_controller.dart';
+
+/// 播放控制条上的快捷键提示。
+///
+/// macOS 笔记本和紧凑型键盘没有独立的 PageUp / PageDown 键，对应按键是
+/// Fn+↑ / Fn+↓（全尺寸键盘同样可用）；Windows / Linux 上保留 PageUp / PageDown。
+/// 提示文案必须随平台变化，不能把 PC 键盘上的键名直接显示给 Mac 用户。
+String previousVideoShortcutHint(TargetPlatform platform) =>
+    platform == TargetPlatform.macOS ? 'Fn+↑' : 'PageUp';
+
+String nextVideoShortcutHint(TargetPlatform platform) =>
+    platform == TargetPlatform.macOS ? 'Fn+↓' : 'PageDown';
 
 /// 控制条。
 class ControlBar extends StatefulWidget {
@@ -150,12 +162,13 @@ class _ControlBarState extends State<ControlBar> {
 
   /// 按钮行。
   Widget _buttonRow(bool playing) {
+    final platform = defaultTargetPlatform;
     return Row(
       children: [
         _iconButton(
           icon: Icons.skip_previous_rounded,
           size: 26,
-          tooltip: '上一个（PageUp）',
+          tooltip: '上一个（${previousVideoShortcutHint(platform)}）',
           onPressed: widget.onPrevious,
         ),
         _iconButton(
@@ -167,7 +180,7 @@ class _ControlBarState extends State<ControlBar> {
         _iconButton(
           icon: Icons.skip_next_rounded,
           size: 26,
-          tooltip: '下一个（PageDown）',
+          tooltip: '下一个（${nextVideoShortcutHint(platform)}）',
           onPressed: widget.onNext,
         ),
         const SizedBox(width: 4),
@@ -282,13 +295,12 @@ class _ControlBarState extends State<ControlBar> {
   Widget _volumeSlider() {
     return SizedBox(
       width: 200,
-      child: StreamBuilder<double>(
-        stream: widget.controller.player.stream.volume,
-        // 同上：广播流不重放历史值。不塞初值的话，每次点开音量面板都会
-        // 显示成 100，用户以为音量被重置了，其实只是没读到当前值。
-        initialData: widget.controller.player.state.volume,
-        builder: (context, snapshot) {
-          final volume = snapshot.data ?? 100;
+      // 直接听控制器记下的音量，不再从播放器的广播流回读：流不重放历史值，
+      // 每次打开面板要手动塞初值；而控制器里的值在拖动时同步更新，
+      // 不会回弹，也带着用户上次调整后保留下来的大小。
+      child: ValueListenableBuilder<double>(
+        valueListenable: widget.controller.volumeNotifier,
+        builder: (context, volume, _) {
           return Row(
             children: [
               const Icon(Icons.volume_mute, size: 18, color: Colors.white70),
@@ -300,13 +312,7 @@ class _ControlBarState extends State<ControlBar> {
                       unawaited(widget.controller.setVolume(value)),
                 ),
               ),
-              SizedBox(
-                width: 32,
-                child: Text(
-                  volume.round().toString(),
-                  style: const TextStyle(fontSize: 12, color: Colors.white70),
-                ),
-              ),
+              VolumeReadout(volume: volume),
             ],
           );
         },
@@ -327,6 +333,32 @@ class _ControlBarState extends State<ControlBar> {
       color: onPressed == null ? Colors.white24 : Colors.white,
       onPressed: onPressed,
       icon: Icon(icon),
+    );
+  }
+}
+
+/// 音量读数。
+///
+/// 只限制最小宽度而不写死宽度：Windows 的「文本大小」辅助设置会抬高
+/// [MediaQuery.textScaler]，固定 32 逻辑像素在放大字号下放不下「100」，
+/// 三位数会折成两行（macOS 不随系统放大字号，所以那边看不到）。最小宽度
+/// 让正常字号仍占 32 与滑条对齐，字号变大时数字按自然宽度撑开且不换行。
+class VolumeReadout extends StatelessWidget {
+  const VolumeReadout({super.key, required this.volume});
+
+  final double volume;
+
+  @override
+  Widget build(BuildContext context) {
+    return ConstrainedBox(
+      constraints: const BoxConstraints(minWidth: 32),
+      child: Text(
+        volume.round().toString(),
+        maxLines: 1,
+        softWrap: false,
+        textAlign: TextAlign.end,
+        style: const TextStyle(fontSize: 12, color: Colors.white70),
+      ),
     );
   }
 }
