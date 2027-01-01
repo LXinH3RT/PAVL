@@ -24,6 +24,7 @@ class BrowseScreen extends StatefulWidget {
     required this.store,
     required this.connection,
     this.initialPath = '',
+    this.clientFactory,
   });
 
   final AppStore store;
@@ -33,6 +34,11 @@ class BrowseScreen extends StatefulWidget {
   ///
   /// 首页把各源的共享内容平铺展示，点其中一个文件夹时用它直接进到该目录。
   final String initialPath;
+
+  /// 构造 [PavlClient] 的工厂，仅测试注入用：默认按连接信息构造真实客户端，
+  /// 测试里传入返回「立即失败客户端」的工厂，避免在 widget 测试里挂真实
+  /// socket（FakeAsync 区间等不到真实网络事件）。
+  final PavlClient Function(ServerConnection connection)? clientFactory;
 
   @override
   State<BrowseScreen> createState() => _BrowseScreenState();
@@ -78,6 +84,11 @@ class _BrowseScreenState extends State<BrowseScreen> {
       _loading = true;
       _error = null;
       _errorCode = null;
+      // 立即更新路径与面包屑：这次加载即使失败（比如服务器断开），
+      // 「上一级」与面包屑仍按目标路径继续可用，逐级退回根目录后
+      // AppBar 会恢复默认的返回按钮（回首页），不会被困在失败页里。
+      _currentPath = path;
+      _syncCrumbs(path);
     });
     try {
       if (rescan) {
@@ -88,10 +99,8 @@ class _BrowseScreenState extends State<BrowseScreen> {
       if (!mounted) return;
       setState(() {
         _entries = _sortEntries(entries);
-        _currentPath = path;
         _loading = false;
       });
-      _syncCrumbs(path);
     } on PavlApiError catch (error) {
       if (!mounted) return;
       setState(() {
@@ -136,6 +145,26 @@ class _BrowseScreenState extends State<BrowseScreen> {
     }
   }
 
+  /// 是否处在「进入层」：首页直接点进来的那个文件夹（或根目录）。
+  ///
+  /// 进入层的返回按钮应该直接回首页——首页并没有浏览页根目录这一层，
+  /// 再往上跳只会显示一个满是共享根目录的列表，看起来像「返回没有生效」。
+  /// 只有进到更深的子目录，返回才逐级回上一级。
+  bool get _atEntryOrRoot =>
+      _currentPath.isEmpty || _currentPath == widget.initialPath;
+
+  /// 左上角返回：进入层回首页，子目录回上一级。
+  void _goBack() {
+    if (_atEntryOrRoot) {
+      Navigator.of(context).maybePop();
+      return;
+    }
+    final parent = _currentPath.contains('/')
+        ? _currentPath.substring(0, _currentPath.lastIndexOf('/'))
+        : '';
+    unawaited(_load(parent));
+  }
+
   /// 配对流程。
   Future<void> _pair() async {
     final result = await showDialog<String>(
@@ -160,7 +189,9 @@ class _BrowseScreenState extends State<BrowseScreen> {
   ///
   /// 设备 id 一并给过去：服务端没设 PIN 时免鉴权，只能靠这个头认机器，
   /// 否则「哪台机器对哪部片选了什么轨」无从区分。
-  PavlClient _makeClient() => PavlClient(
+  PavlClient _makeClient() =>
+      widget.clientFactory?.call(_connection) ??
+      PavlClient(
         connection: _connection,
         deviceId: widget.store.deviceId,
       );
@@ -231,18 +262,11 @@ class _BrowseScreenState extends State<BrowseScreen> {
     return Scaffold(
       appBar: AppBar(
         title: _titleRow(),
-        leading: _currentPath.isEmpty
-            ? null
-            : IconButton(
-                icon: const Icon(Icons.arrow_back),
-                tooltip: '上一级',
-                onPressed: () {
-                  final parent = _currentPath.contains('/')
-                      ? _currentPath.substring(0, _currentPath.lastIndexOf('/'))
-                      : '';
-                  unawaited(_load(parent));
-                },
-              ),
+        leading: IconButton(
+          icon: const Icon(Icons.arrow_back),
+          tooltip: _atEntryOrRoot ? '返回首页' : '上一级',
+          onPressed: _goBack,
+        ),
         actions: [
           if (!_connection.paired)
             Padding(
@@ -369,6 +393,8 @@ class _BrowseScreenState extends State<BrowseScreen> {
         actionLabel: '重试',
         actionIcon: Icons.refresh,
         onAction: () => _load(_currentPath),
+        secondaryActionLabel: '返回首页',
+        onSecondaryAction: () => Navigator.of(context).maybePop(),
       );
     }
     if (_entries.isEmpty) {

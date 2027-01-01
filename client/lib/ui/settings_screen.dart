@@ -302,8 +302,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
             children: [
               PavlSwitchRow(
                 title: '跨设备同步进度',
-                subtitle: '关闭时只看本机自己的记录；打开后使用服务端保存的最近一次位置，'
-                    '任何设备播过都会在这里继续。',
+                infoText: '关闭时使用本机保存的记录；打开后使用服务端最近一次保存的记录。',
                 value: widget.store.crossDeviceProgress,
                 onChanged: (value) => _persist(
                   () => widget.store.crossDeviceProgress = value,
@@ -311,7 +310,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
               ),
               PavlSwitchRow(
                 title: '音轨与字幕记忆',
-                subtitle: '关掉后不再记录选择，也不会自动切换。已经记下的内容仍保留，'
+                infoText: '关掉后不再记录选择，也不会自动切换。已经记下的内容仍保留，'
                     '重新打开开关就恢复生效。',
                 value: widget.store.rememberTracks,
                 onChanged: (value) => _persist(
@@ -321,20 +320,15 @@ class _SettingsScreenState extends State<SettingsScreen> {
               PavlSwitchRow(
                 key: const ValueKey('audio-balance-switch'),
                 title: '音量平衡',
-                subtitle: '自动压低过响的音效与配乐、抬高低音量片段，减少不同影片或场景之间'
-                    '的音量突变。会缩小声音的动态范围；想保留原始动态时可以关掉，'
-                    '音量滑块仍可照常调整。',
+                infoText: '减少不同影片或场景之间的音量突变。'
+                    '可能会缩小声音的动态范围。',
+                infoWarn: true,
                 value: widget.store.audioBalance,
                 onChanged: (value) => _persist(
                   () => widget.store.audioBalance = value,
                 ),
               ),
             ],
-          ),
-          PavlFootnote(
-            widget.store.crossDeviceProgress
-                ? '当前：打开视频时提示最近一次播放位置（可能来自别的设备）。'
-                : '当前：打开视频时只提示这台设备自己的上次位置。',
           ),
           const PavlSectionHeader('存储'),
           // 存储位置只做告知，不提供切换：跟着哪一边由服务端形态决定。
@@ -347,8 +341,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
             children: [
               PavlSwitchRow(
                 title: '显示刮削信息',
-                subtitle: '打开后片库里的文件夹行会显示海报、年份、评分与类型。'
-                    '刮削本身在服务端做，关掉只是这台设备不再显示。',
+                infoText: '刮削在服务端完成，此处只能关闭显示，'
+                    '关闭刮削功能需要在服务端设置。',
                 value: widget.store.useScrape,
                 onChanged: (value) => _persist(
                   () => widget.store.useScrape = value,
@@ -425,15 +419,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
-                  '播放出问题时，日志里会记下失败原因。点下面的按钮复制路径，'
-                  '把 client.log 发过来即可定位。',
-                  style: PavlText.footnote.copyWith(
-                    color: PavlColors.textDim,
-                    height: 1.55,
-                  ),
-                ),
-                const SizedBox(height: 12),
                 Wrap(
                   spacing: 10,
                   runSpacing: 10,
@@ -479,8 +464,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
     return [
       PavlSwitchRow(
         title: '服务端刮削',
-        subtitle: '开启后服务端会按片名去豆瓣、IMDb、B站找海报与简介。'
-            '关掉后不再联网，已经抓到的记录仍保留在服务端。',
+        infoText: '开启后会自动联网进行信息抓取，关闭后，'
+            '已经抓到的记录仍保留在服务端。客户端可设置不显示刮削信息。',
         value: scrape.enabled,
         onChanged: _scrapeBusy
             ? null
@@ -489,8 +474,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
       if (scrape.enabled) ...[
         PavlSwitchRow(
           title: '自动匹配',
-          subtitle: '片库里出现新片时，只有片名高度吻合才自动采纳，'
-              '拿不准的留给手动选择。',
+          infoText: '部分低吻合度内容需要手动选择。',
           value: scrape.autoMatch,
           onChanged: _scrapeBusy
               ? null

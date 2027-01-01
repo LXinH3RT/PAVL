@@ -354,8 +354,12 @@ class UpdateService {
           File(joinPath(parts.path, "$i.part")),
           start,
           end,
-          onBytes: (delta) {
-            completed[i] += delta;
+          expected: expected,
+          onProgress: (written) {
+            // 分块中途失败会截断文件重下：回调给的是「本次已写入的绝对
+            // 字节数」而不是增量，按绝对值记录后失败那次的字节自然被
+            // 覆盖，不会再累计成超过总大小的进度（0.2.8 显示问题的修复）。
+            completed[i] = written > expected ? expected : written;
             report();
           },
           cancellation: cancellation,
@@ -499,7 +503,8 @@ class UpdateService {
     File file,
     int start,
     int end, {
-    required void Function(int delta) onBytes,
+    required int expected,
+    required void Function(int written) onProgress,
     DownloadCancellation? cancellation,
   }) async {
     const maxAttempts = 4;
@@ -523,10 +528,14 @@ class UpdateService {
             code: "network",
           );
         }
+        // written 是本次尝试的绝对写入量：重试会截断文件从头重下，
+        // 不能把上一次失败的字节继续往上加。
+        var written = 0;
         await for (final chunk in response) {
           cancellation?.throwIfCancelled();
           await raf.writeFrom(chunk);
-          onBytes(chunk.length);
+          written += chunk.length;
+          onProgress(written);
         }
         return;
       } catch (error) {

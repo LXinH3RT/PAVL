@@ -184,18 +184,28 @@ class PavlFootnote extends StatelessWidget {
   }
 }
 
-/// 开关行：左侧标题与说明，右侧 Apple 风格开关。
+/// 开关行：左侧标题，右侧 Apple 风格开关。
+///
+/// 说明文字不直接显示在行内：传入 [infoText] 后，标题旁会出现一个
+/// 带圆圈的 ？（[infoWarn] 为真时是带圆圈的 ！），点按弹出完整说明。
 class PavlSwitchRow extends StatelessWidget {
   const PavlSwitchRow({
     super.key,
     required this.title,
-    this.subtitle,
+    this.infoText,
+    this.infoWarn = false,
     required this.value,
     required this.onChanged,
   });
 
   final String title;
-  final String? subtitle;
+
+  /// 隐藏的说明文字：非空时行内显示 ⓘ / ！图标，点按弹出。
+  final String? infoText;
+
+  /// true 时用带圆圈的 ！（注意事项），否则用带圆圈的 ？（补充说明）。
+  final bool infoWarn;
+
   final bool value;
   final ValueChanged<bool>? onChanged;
 
@@ -208,31 +218,34 @@ class PavlSwitchRow extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.center,
         children: [
           Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  title,
-                  style: PavlText.body.copyWith(
-                    fontWeight: FontWeight.w400,
-                    color: enabled ? PavlColors.text : PavlColors.textDim,
-                  ),
-                ),
-                if (subtitle != null) ...[
-                  const SizedBox(height: 3),
-                  Text(
-                    subtitle!,
-                    style: PavlText.footnote.copyWith(
-                      color: PavlColors.textDim,
-                      height: 1.45,
-                    ),
-                  ),
-                ],
-              ],
+            child: Text(
+              title,
+              style: PavlText.body.copyWith(
+                fontWeight: FontWeight.w400,
+                color: enabled ? PavlColors.text : PavlColors.textDim,
+              ),
             ),
           ),
-          const SizedBox(width: 14),
+          if (infoText != null) ...[
+            const SizedBox(width: 6),
+            Tooltip(
+              message: infoText!,
+              triggerMode: TooltipTriggerMode.tap,
+              child: InkWell(
+                onTap: () => _showInfo(context),
+                borderRadius: BorderRadius.circular(9),
+                child: Padding(
+                  padding: const EdgeInsets.all(4),
+                  child: SizedBox(
+                    width: 30,
+                    height: 22,
+                    child: Center(child: _InfoGlyph(warn: infoWarn)),
+                  ),
+                ),
+              ),
+            ),
+          ],
+          const SizedBox(width: 8),
           SizedBox(
             width: 42,
             height: 26,
@@ -251,6 +264,46 @@ class PavlSwitchRow extends StatelessWidget {
         ],
       ),
     );
+  }
+
+  void _showInfo(BuildContext context) {
+    showDialog<void>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(title),
+        content: Text(
+          infoText!,
+          style: PavlText.callout.copyWith(
+            color: PavlColors.text,
+            height: 1.55,
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: const Text('好'),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// 行内的说明图标：带圆圈的 ？ 或带圆圈的 ！。
+class _InfoGlyph extends StatelessWidget {
+  const _InfoGlyph({required this.warn});
+
+  final bool warn;
+
+  @override
+  Widget build(BuildContext context) {
+    // 图标必须是独立的常量字面量：使用「非 const 的三元选择」时，
+    // release 构建的图标 tree-shake 无法识别 help_outline，会把它从
+    // 打包的 MaterialIcons 字体里裁掉，界面上只剩一片空白。
+    if (warn) {
+      return const Icon(Icons.error_outline, size: 15, color: PavlColors.warning);
+    }
+    return const Icon(Icons.help_outline, size: 15, color: PavlColors.textDim);
   }
 }
 
@@ -324,6 +377,8 @@ class PavlEmptyState extends StatelessWidget {
     this.actionLabel,
     this.onAction,
     this.actionIcon,
+    this.secondaryActionLabel,
+    this.onSecondaryAction,
   });
 
   final IconData icon;
@@ -332,6 +387,10 @@ class PavlEmptyState extends StatelessWidget {
   final String? actionLabel;
   final VoidCallback? onAction;
   final IconData? actionIcon;
+
+  /// 第二个（次要）操作按钮，比如错误页里的「返回首页」。
+  final String? secondaryActionLabel;
+  final VoidCallback? onSecondaryAction;
 
   @override
   Widget build(BuildContext context) {
@@ -372,17 +431,29 @@ class PavlEmptyState extends StatelessWidget {
               ],
               if (actionLabel != null) ...[
                 const SizedBox(height: 18),
-                if (actionIcon != null)
-                  FilledButton.icon(
-                    onPressed: onAction,
-                    icon: Icon(actionIcon, size: 16),
-                    label: Text(actionLabel!),
-                  )
-                else
-                  FilledButton(
-                    onPressed: onAction,
-                    child: Text(actionLabel!),
-                  ),
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (actionIcon != null)
+                      FilledButton.icon(
+                        onPressed: onAction,
+                        icon: Icon(actionIcon, size: 16),
+                        label: Text(actionLabel!),
+                      )
+                    else
+                      FilledButton(
+                        onPressed: onAction,
+                        child: Text(actionLabel!),
+                      ),
+                    if (secondaryActionLabel != null) ...[
+                      const SizedBox(width: 10),
+                      OutlinedButton(
+                        onPressed: onSecondaryAction,
+                        child: Text(secondaryActionLabel!),
+                      ),
+                    ],
+                  ],
+                ),
               ],
             ],
           ),
