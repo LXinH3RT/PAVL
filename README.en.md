@@ -44,6 +44,8 @@ Which formats play is a property of the client, not of the server.
 | **Library** | Grouped by folder: a folder row shows up to two levels of directory names plus its episode count, and expands in place; a folder holding one video shows that video directly. Ordered by name, searchable by keyword, paged as you scroll, with recently played on top (items watched to 90% are left out) |
 | **Scraping** | Optional. When on, the server looks titles up on Douban, IMDb and Bilibili for a poster, year, rating and synopsis, and the library's folder rows show the poster; a show is fetched once and its episodes share the result |
 | **Playback** | Play-pause, ±10 s, scrubbing, 0.5x–2.0x speed, volume, fullscreen; previous / next buttons when the folder holds several videos, and the next one starts automatically when a video ends (the last one returns to the list); the display is kept awake while playing and released on pause or exit |
+| **HDR** | On Windows: HDR10, HLG and Dolby Vision (Profile 5 and 8.1 verified); when Windows HDR is enabled for the display, the picture goes straight to an HDR10 native D3D11 swapchain (bypassing Flutter's 8-bit texture), otherwise it is tone-mapped to SDR with bt.2390, perceptual gamut mapping and BT.709 / sRGB / 203 nit. SDR sources are left as they were. The bundled macOS core is older and only recognizes HDR10 / HLG; see Known limitations |
+| **Network streams** | The link button on Home, Browse and Library pastes an internet stream URL and plays it directly (HTTP(S) HLS / DASH / FLV / MP4 / MKV / WebM, plus RTMP(S) and RTSP(S)). It bypasses the PAVL server, needs no pairing and is not written to library progress; HTTPS verifies against the bundled CA roots. Verified on both Windows and macOS |
 | **Track selection** | Audio and subtitle tracks listed separately; the choice is remembered per file and restored on reopen. When a track id changes (another episode, a remux, a re-encode) it falls back to the same language or title |
 | **Subtitles** | Embedded tracks plus sidecar files in the same folder, matched by base name and episode number first and by similarity as a fallback; ASS styling renders as authored |
 | **Progress** | Two modes: this device only, or synced across devices so you can continue on another machine; the list shows progress and percentage |
@@ -121,6 +123,31 @@ does three things:
 The client is a Flutter application whose playback core is media_kit wrapping libmpv. Because decoding
 is local, whether H.265 or AV1 plays depends on the client's hardware decoding support rather than on
 the server; conversely, the server has no notion of "supported formats".
+
+HDR sources have two output paths. On Windows Flutter's video texture is 8-bit SDR and cannot carry
+PQ/HLG signals, so once mpv identifies HDR content the client moves the picture from the texture to
+libmpv's own gpu-next/D3D11 swapchain in a native host window behind the Flutter window, and lets
+`target-colorspace-hint` make the target colorspace follow the display: when Windows HDR is enabled
+for that display the swapchain is R10G10B10A2 + HDR10 (PQ / BT.2020) and no longer passes through
+Flutter's 8-bit compositor; when HDR is off or the switch fails, mpv outputs SDR and the client keeps
+the `bt.2390` tone mapping, `perceptual` gamut mapping and BT.709 / sRGB / 203 nit target white. On
+this path the player page makes its background transparent, drops the Flutter video texture and keeps
+only the Flutter-drawn title and controls, so mouse input, seeking and shortcuts are unchanged; leaving
+the page, switching videos or hitting an error restores the texture path. SDR sources never take this
+path. macOS and environments without native output keep the texture + HDR→SDR tone mapping (`bt.2390`,
+target BT.709 / sRGB / 203 nit; the old core does not support `perceptual`). The implementation lives in
+`client/lib/player/hdr_pipeline.dart`, `hdr_native_surface.dart` and `PlaybackController`.
+
+Internet streams play directly on the client: the URL is validated against an allowlist
+(HTTP(S), RTMP(S) and RTSP(S) only; the scheme must be written out) and handed to libmpv, never
+through the server, and PAVL's auth headers are not sent to third-party hosts. Progress, metadata
+and track preferences are not recorded. Only protocols required for playback are allowed, so a
+remote playlist cannot steer the player into local protocols. HTTPS roots come from the bundled
+Mozilla CA bundle (curl.se `cacert.pem`), extracted to app data on first use and passed to mpv's
+`tls-ca-file`. Live streams with unknown duration count as started once buffering or position
+advances, or video parameters appear, instead of waiting for a duration. Verified on both
+Windows and macOS; on macOS HTTPS uses the system trust store and the bundled CA is available
+as well.
 
 A few deliberate trade-offs:
 
@@ -421,6 +448,20 @@ icon and the native dialogs.
   and episode counts require a server at 0.2.3 or later.
 * Updating restarts the server, which drops any client that is currently playing. There is no "later" scheduling
   and no delta update — every update downloads the full package.
+* The macOS client still bundles an older libmpv core (mpv 0.36, legacy gpu renderer) without
+  gpu-next / libplacebo. HDR10 / HLG are recognized and get the `bt.2390` tone mapping and target
+  colorspace that core supports, but perceptual gamut mapping is not supported (the core logs
+  `Gamut mapping mode unsupported by vo_gpu, falling back.`). Dolby Vision Profile 5 is decoded as
+  bt.709 and shows wrong colors, while Profile 8.1 is handled as HDR10 (the RPU is ignored). HDR is
+  fully verified on Windows; network streams and HDR10 / HLG recognition have been verified on
+  macOS, and Dolby Vision needs a newer core.
+* Network streams must be directly reachable: DRM-protected, login / cookie-gated or
+  custom-Referer / header-only URLs and web player pages are not supported; no web video
+  extraction (yt-dlp) is bundled.
+* Windows HDR passthrough requires HDR to be enabled for that display in Windows
+  (Settings → System → Display → Use HDR) and the player window to sit on the HDR display. With
+  HDR off it falls back to SDR tone mapping without error. On this path the picture comes from a
+  native D3D11 swapchain and Flutter only draws the control overlay over a transparent background.
 
 ## License
 

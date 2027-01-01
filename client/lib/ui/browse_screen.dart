@@ -13,6 +13,7 @@ import 'pair_dialog.dart';
 import 'library_screen.dart';
 import 'player_screen.dart';
 import 'settings_screen.dart';
+import 'stream_url_dialog.dart';
 import 'widgets/entry_tile.dart';
 
 /// 浏览页。
@@ -183,6 +184,9 @@ class _BrowseScreenState extends State<BrowseScreen> {
     if (mounted) await _load(_currentPath);
   }
 
+  /// 输入互联网流地址并直接播放。
+  Future<void> _playUrl() => openNetworkStream(context, widget.store);
+
   /// 打开一个视频。
   Future<void> _openVideo(BrowseEntry entry) async {
     await Navigator.of(context).push(
@@ -247,6 +251,11 @@ class _BrowseScreenState extends State<BrowseScreen> {
             tooltip: '片库',
             onPressed: _openLibrary,
             icon: const Icon(Icons.video_library_outlined),
+          ),
+          IconButton(
+            tooltip: '播放网络地址',
+            onPressed: _playUrl,
+            icon: const Icon(Icons.link),
           ),
           IconButton(
             tooltip: '设置',

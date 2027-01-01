@@ -118,6 +118,11 @@ media_kit (https://github.com/media-kit/media-kit) — MIT License。
 Flutter (https://flutter.dev) — BSD-3-Clause。
   Flutter 运行时（flutter_windows.dll）与引擎按 BSD-3-Clause 分发。
 
+Mozilla CA 根证书 (https://curl.se/docs/caextract.html) — Mozilla Public License 2.0。
+  随客户端分发 curl.se 的 cacert.pem（2026-12-03），用于播放 HTTPS 网络流时
+  校验证书。文件位于 client/assets/stream/cacert.pem，许可证全文见
+  client/assets/stream/MPL-2.0.txt。
+
 MiSans (https://hyperos.mi.com/font/) — Apache License 2.0。
   界面默认字体，以可变字体 MiSansVF.ttf 随程序分发，未做子集化或改刻。
   许可证全文见 client/assets/fonts/MiSans-LICENSE.txt，来源与用途说明见

@@ -9,6 +9,7 @@
 library;
 
 import 'dart:async';
+import 'dart:io' show Platform;
 
 import 'package:flutter/foundation.dart';
 import 'package:media_kit/media_kit.dart';
@@ -19,24 +20,60 @@ import '../api/pavl_client.dart';
 import '../store/app_store.dart';
 import '../util/app_log.dart';
 import 'audio_balance.dart';
+import 'hdr_pipeline.dart';
+import 'stream_url.dart';
 import 'track_prefs.dart';
 
 /// 播放器封装。
 class PlaybackController {
+  /// 播放 PAVL 服务端片库里的媒体：进度、元数据与轨道偏好都走服务端。
   PlaybackController({
-    required this.client,
+    required PavlClient this.client,
     required this.store,
-    required this.mediaDetail,
-  }) : prefs = TrackPrefs(client: client, store: store) {
+    required MediaDetail this.mediaDetail,
+  })  : prefs = TrackPrefs(client: client, store: store),
+        networkUrl = null,
+        networkTitle = null,
+        networkCaFile = null {
     _init();
   }
 
-  final PavlClient client;
+  /// 直接播放用户输入的互联网流地址。
+  ///
+  /// 不经过 PAVL 服务端：不发送服务端的鉴权头，不记进度、不回写元数据、
+  /// 不记忆轨道；其余音量、音量平衡、HDR、唤醒锁与超时诊断与本地播放一致。
+  PlaybackController.network({
+    required this.store,
+    required String url,
+    String? title,
+    String? caFile,
+  })  : client = null,
+        mediaDetail = null,
+        prefs = null,
+        networkUrl = url,
+        networkTitle = title ?? '',
+        networkCaFile = caFile {
+    _init();
+  }
+
+  final PavlClient? client;
   final AppStore store;
-  final MediaDetail mediaDetail;
+  final MediaDetail? mediaDetail;
 
   /// 音轨字幕偏好的读写入口。
-  final TrackPrefs prefs;
+  final TrackPrefs? prefs;
+
+  /// 非空表示直连互联网流；值为校验过的 URL。
+  final String? networkUrl;
+
+  /// 网络流的显示标题（通常由 URL 路径最后一段得出）。
+  final String? networkTitle;
+
+  /// 随包 CA 证书释放到本地后的路径；用于 HTTPS 流证书校验。
+  final String? networkCaFile;
+
+  /// 当前播放的是否为用户输入的互联网流。
+  bool get isNetworkStream => networkUrl != null;
 
   late final Player _player = Player(
     configuration: const PlayerConfiguration(
@@ -47,7 +84,7 @@ class PlaybackController {
       // 解码侧直接绘制进画面，与 mpv/VLC 的观感一致。
       libass: true,
       // 只允许必要的协议，减少被恶意文件触发的风险面。
-      protocolWhitelist: ['file', 'http', 'https', 'tcp', 'tls', 'crypto', 'data'],
+      protocolWhitelist: playbackProtocolWhitelist,
       // 默认只收 error 级。拉流失败时 libmpv 往往先在 warn/info 里说清原因
       // （HTTP 状态码、解封装失败），单靠 error 级几乎抓不到现场。
       logLevel: MPVLogLevel.info,
@@ -103,6 +140,25 @@ class PlaybackController {
 
   /// 渲染/解码侧的失败原因，由日志流捕获，供超时提示使用。
   String? _renderError;
+
+  /// 当前素材是否已按 HDR 配置好目标色彩空间。视频参数每次变化时只在
+  /// HDR/SDR 切换时重写 mpv 属性，避免同一部片内反复设置。
+  bool _hdrActive = false;
+
+  /// 当前播放是否已经切到 mpv 自己的原生 D3D11 交换链（HDR 直通）。
+  bool _nativeHdrActive = false;
+
+  /// 本次播放尝试原生 HDR 输出失败过；之后不再尝试，按纹理路径做 SDR 映射。
+  bool _nativeHdrFailed = false;
+
+  /// 最近一次带完整信息的 videoParams，原生输出失败回退时用来重写 SDR 目标。
+  VideoParams? _lastVideoParams;
+
+  /// 检测到 HDR 素材时回调一次，由播放页决定是否创建原生宿主窗口。
+  void Function()? onHdrDetected;
+
+  /// 当前是否在用原生 D3D11 交换链输出 HDR。
+  bool get isNativeHdr => _nativeHdrActive;
 
   /// 屏幕唤醒锁当前是否被持有。
   ///
@@ -202,6 +258,176 @@ class PlaybackController {
     }
   }
 
+  /// 给互联网流设置随包 CA 证书。
+  ///
+  /// Windows 随包的 libmpv 使用 libcurl/OpenSSL，默认没有可用的系统根证书
+  /// 路径，HTTPS 流会因证书校验失败打不开；把随包 CA 通过 `tls-ca-file`
+  /// 交给 mpv（libcurl 后端与 FFmpeg 网络后端都认这个选项）。只对网络流
+  /// 生效，不影响局域网服务端播放。
+  Future<void> _applyStreamTls() async {
+    final caFile = networkCaFile;
+    if (!isNetworkStream || caFile == null || caFile.isEmpty) return;
+    final platform = _player.platform;
+    if (platform is! NativePlayer) return;
+    try {
+      await platform.setProperty('tls-ca-file', caFile);
+    } catch (error) {
+      logLine('play', '设置网络流 CA 证书失败：$error');
+    }
+  }
+
+  /// 按素材的 HDR/SDR 类型写入色调映射与目标色彩空间。
+  ///
+  /// 每项都回读确认：旧版播放内核可能不认识 gpu-next 专有算法/选项，
+  /// 写不进去就沿用内核默认，不拦住播放。SDR 素材只把目标复位为 auto，
+  /// 不在开流前写任何选项，保证既有 SDR 播放链路完全不变。
+  Future<void> _applyHdrTarget(bool hdr, VideoParams params) async {
+    final platform = _player.platform;
+    if (platform is! NativePlayer) return;
+    // 准备走原生 HDR 输出时，纹理路径里不把目标写死成 SDR：原生目标选项由
+    // switchToNativeHdr 写入；切换失败后 _nativeHdrFailed 置真，再回到这里
+    // 按纹理路径写入 SDR 目标。
+    final nativePending =
+        hdr && onHdrDetected != null && !_nativeHdrFailed && !_nativeHdrActive;
+    final options = <String, String>{
+      if (hdr) ...hdrBaseOptions,
+      if (!nativePending)
+        ...(hdr
+            ? (_nativeHdrActive ? nativeHdrTargetOptions : hdrTargetOptions)
+            : {
+                ...sdrTargetOptions,
+                if (_nativeHdrActive) 'target-colorspace-hint': 'no',
+              }),
+    };
+    var allApplied = true;
+    for (final entry in options.entries) {
+      final applied = await _setMpvOption(platform, entry.key, entry.value);
+      allApplied = allApplied && applied;
+    }
+    if (!hdr) {
+      logLine('play', '色彩映射：SDR 素材，目标色彩空间恢复默认');
+      return;
+    }
+    final kind = hdrKindLabel(
+      primaries: params.primaries,
+      gamma: params.gamma,
+      colormatrix: params.colormatrix,
+    );
+    if (nativePending) {
+      logLine(
+        'play',
+        'HDR：$kind 素材（${params.primaries ?? '未知色域'} / ${params.gamma ?? '未知曲线'}），'
+            '准备切到原生 D3D11 输出',
+      );
+      return;
+    }
+    if (!allApplied) {
+      logLine('play', 'HDR：$kind 素材，部分色彩映射选项未被内核接受，已按默认能力播放');
+      return;
+    }
+    logLine(
+      'play',
+      'HDR：$kind 素材（${params.primaries ?? '未知色域'} / ${params.gamma ?? '未知曲线'}），'
+          '${_nativeHdrActive ? '由原生 D3D11 交换链输出（目标色彩空间跟随显示设备）' : '色调映射到 SDR（$hdrTargetPrimaries / $hdrTargetTransfer / 目标白 $hdrTargetPeak nit）'}',
+    );
+  }
+
+  /// 把当前播放切到 mpv 自己的 gpu-next/D3D11 原生交换链（Windows HDR 直通）。
+  ///
+  /// [hostHwnd] 是位于 Flutter 窗口后方的宿主窗口。直接改 `vo=gpu-next`、
+  /// `gpu-api=d3d11`、`wid` 让 mpv 在当前播放位置换到原生交换链，再写入 HDR
+  /// 目标选项（不写 `vid=no`，否则 mpv 会短暂置 eof-reached 导致误报播完）。
+  /// 成功后 [isNativeHdr] 为真，后续 HDR 目标选项不再写死 SDR；失败会恢复
+  /// Flutter 纹理输出并返回 false，调用方保持原 SDR 映射。
+  Future<bool> switchToNativeHdr(int hostHwnd) async {
+    if (!Platform.isWindows) return false;
+    if (_nativeHdrActive) return true;
+    final platform = _player.platform;
+    if (platform is! NativePlayer) {
+      logLine('play', 'HDR：当前播放内核不支持原生 D3D11 输出');
+      return false;
+    }
+    try {
+      // 注意不要为了切 vo 去写 vid=no：实测 mpv 会把 eof-reached 置真，
+      // media_kit 的 completed 流随之报完成，播放页会误以为这一集播完而退出。
+      // 直接改 vo/gpu-api/wid 就能在当前播放位置无缝切到 D3D11 输出。
+      await platform.setProperty('vo', 'gpu-next');
+      await platform.setProperty('gpu-api', 'd3d11');
+      await platform.setProperty('wid', '$hostHwnd');
+      var allApplied = true;
+      for (final entry
+          in {...hdrBaseOptions, ...nativeHdrTargetOptions}.entries) {
+        final applied = await _setMpvOption(platform, entry.key, entry.value);
+        allApplied = allApplied && applied;
+      }
+      if (!allApplied) {
+        logLine('play', 'HDR：部分原生 HDR 选项未被内核接受，仍尝试切到 D3D11 输出');
+      }
+      var vo = '';
+      for (var i = 0; i < 30; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 100));
+        if (_disposed) return false;
+        try {
+          vo = await platform.getProperty('current-vo');
+        } catch (_) {
+          vo = '';
+        }
+        if (vo == 'gpu-next') break;
+      }
+      if (vo != 'gpu-next') {
+        logLine('play', 'HDR：原生输出切换未生效（current-vo=$vo），回到纹理路径');
+        await _fallbackToTextureHdr(platform);
+        return false;
+      }
+      _nativeHdrActive = true;
+      logLine('play', 'HDR：已切到原生 gpu-next/d3d11 输出（hwnd=$hostHwnd）');
+      return true;
+    } catch (error) {
+      logLine('play', 'HDR：原生输出切换失败：$error');
+      await _fallbackToTextureHdr(platform);
+      return false;
+    }
+  }
+
+  /// 原生输出不可用时恢复纹理输出，并按原逻辑做 HDR→SDR 色调映射。
+  Future<void> _fallbackToTextureHdr(NativePlayer platform) async {
+    _nativeHdrFailed = true;
+    _nativeHdrActive = false;
+    await _restoreFlutterTexture(platform);
+    final params = _lastVideoParams;
+    if (params != null) {
+      await _applyHdrTarget(true, params);
+    }
+  }
+
+  /// 原生输出切换失败时把 mpv 交还给 media_kit 的纹理路径。
+  Future<void> _restoreFlutterTexture(NativePlayer platform) async {
+    try {
+      await platform.setProperty('target-colorspace-hint', 'no');
+      await platform.setProperty('vo', 'libmpv');
+    } catch (error) {
+      logLine('play', 'HDR：恢复纹理输出失败：$error');
+    }
+  }
+
+  /// 写一个 mpv 属性并回读；不支持或未生效时记日志并返回 false。
+  Future<bool> _setMpvOption(
+    NativePlayer platform,
+    String key,
+    String value,
+  ) async {
+    try {
+      await platform.setProperty(key, value);
+      final applied = await platform.getProperty(key);
+      if (mpvOptionValueMatches(key, applied, value)) return true;
+      logLine('play', 'HDR：$key=$value 未生效（当前 $applied），沿用内核默认');
+      return false;
+    } catch (error) {
+      logLine('play', 'HDR：$key=$value 设置失败，沿用内核默认：$error');
+      return false;
+    }
+  }
+
   void _init() {
     _subscriptions.add(_player.stream.position.listen((value) {
       position = value;
@@ -233,8 +459,9 @@ class PlaybackController {
       unawaited(_setWakeLock(playing));
     }));
     _subscriptions.add(_player.stream.error.listen((message) {
-      logLine('mpv', 'error: $message');
-      _errorController.add(message);
+      final safe = isNetworkStream ? redactStreamText(message) : message;
+      logLine('mpv', 'error: $safe');
+      _errorController.add(safe);
     }));
 
     // libmpv 的原始日志。级别提到 info 后，拉流失败的原因（HTTP 状态码、
@@ -242,21 +469,59 @@ class PlaybackController {
     // 抓不到——media_kit 只转发少量的 error 前缀。
     _subscriptions.add(_player.stream.log.listen((entry) {
       if (entry.level != 'error' && entry.level != 'warn') return;
-      logLine('mpv', '${entry.level}/${entry.prefix}: ${entry.text}');
+      final text =
+          isNetworkStream ? redactStreamText(entry.text) : entry.text;
+      logLine('mpv', '${entry.level}/${entry.prefix}: $text');
 
       // 渲染侧的错误不走 media_kit 的转发白名单（file/ffmpeg/vd/ad/cplayer
       // /stream 之外的都被丢掉），用户只能看到黑屏。单独记下来，超时提示
       // 里带上，至少能判断是解码失败还是画不出来。
       // 只认渲染侧自己的报错。mkv 解封装器也会报 "Failed to create file
       // cache."（无害，画面照样出得来），按子串匹配会把它误当成渲染故障。
-      if (entry.prefix.startsWith('libmpv_render') ||
-          entry.text.contains('EGL surface') ||
-          entry.text.contains('Failed to create EGL')) {
+      // 同理，dxva2-egl 探测失败后会自动回落到 ANGLE 渲染，这条
+      // "Failed to create EGL surface" 每次开播都会出现，不是渲染故障。
+      final benignHwdecProbe = entry.prefix.contains('dxva2-egl');
+      if (!benignHwdecProbe &&
+          (entry.prefix.startsWith('libmpv_render') ||
+              entry.text.contains('EGL surface') ||
+              entry.text.contains('Failed to create EGL'))) {
         _renderError ??= entry.text;
       }
     }));
 
-    logLine('play', '打开 ${mediaDetail.path}（${mediaDetail.title}）');
+    // HDR 素材的传输特性只有 libmpv 解析出 video-params 后才知道，所以
+    // 目标色彩空间不能开流前写死；检测到 PQ/HLG 后立即切换到显式的
+    // SDR 目标（BT.709 / sRGB / 203 nit），切回 SDR 素材时恢复 auto。
+    _subscriptions.add(_player.stream.videoParams.listen((params) {
+      // 切 vo、重开视频链路时 mpv 会先给出空的 videoParams；那不是 SDR
+      // 素材，不能拿它把 HDR 状态和选项复位掉。
+      if (params.gamma == null || (params.w ?? 0) <= 0) return;
+      _lastVideoParams = params;
+      final hdr = isHdrSource(
+        primaries: params.primaries,
+        gamma: params.gamma,
+        colormatrix: params.colormatrix,
+      );
+      if (hdr == _hdrActive) return;
+      _hdrActive = hdr;
+      unawaited(_applyHdrTarget(hdr, params));
+      if (hdr) {
+        final callback = onHdrDetected;
+        if (callback != null) scheduleMicrotask(callback);
+      }
+    }));
+
+    if (isNetworkStream) {
+      final uri = Uri.tryParse(networkUrl!);
+      logLine(
+        'play',
+        '打开网络流 ${uri == null ? '(地址无效)' : redactStreamUrl(uri)}'
+            '（${networkTitle ?? ''}）',
+      );
+      // 互联网流没有 PAVL 服务端进度可报，不启动上报定时器。
+      return;
+    }
+    logLine('play', '打开 ${mediaDetail!.path}（${mediaDetail!.title}）');
 
     // 每 15 秒上报一次进度。太频繁会让服务端频繁写盘，太稀疏会在崩溃时丢进度。
     _reportTimer = Timer.periodic(const Duration(seconds: 15), (_) {
@@ -266,8 +531,14 @@ class PlaybackController {
 
   /// 打开媒体并从头或指定位置开始播放。
   Future<void> open({Duration? startAt}) async {
-    final uri = client.streamUri(mediaDetail.path);
-    logLine('play', '拉流 ${redactUri(uri)} 起点=$startAt');
+    final Uri uri;
+    if (isNetworkStream) {
+      uri = Uri.parse(networkUrl!);
+      logLine('play', '拉流 ${redactStreamUrl(uri)}（互联网流）');
+    } else {
+      uri = client!.streamUri(mediaDetail!.path);
+      logLine('play', '拉流 ${redactUri(uri)} 起点=$startAt');
+    }
     final stopwatch = Stopwatch()..start();
     // 起点交给 libmpv 的 start 属性，不在 open 之后再 seek。
     //
@@ -276,17 +547,21 @@ class PlaybackController {
     // 播放于是从 0 开始——「继续播放」在 macOS 上失效就是这个原因。start
     // 走 MPV_EVENT_HOOK，在文件加载完成的那一刻由 libmpv 自己跳到该位置，
     // 不经过命令队列。
-    final resume = (startAt != null && startAt > Duration.zero) ? startAt : null;
+    final resume =
+        (!isNetworkStream && startAt != null && startAt > Duration.zero)
+            ? startAt
+            : null;
     try {
       // 先写回记住的音量再开流：Player 是新建的，默认音量 100。
       // 放在这里而不是构造时，是为了让「写属性 → loadfile」有确定的先后，
       // 不依赖两个异步初始化任务谁先完成。
       await _restoreVolume();
       await _applyAudioBalance();
+      await _applyStreamTls();
       await _player.open(
         Media(
           uri.toString(),
-          httpHeaders: client.mediaHeaders,
+          httpHeaders: client?.mediaHeaders,
           start: resume,
         ),
         play: true,
@@ -349,7 +624,9 @@ class PlaybackController {
   /// 观察到任何进展（有缓冲、位置在走、状态是播放中），就宽限到 30 秒。
   Future<void> _watchFirstFrame(Stopwatch stopwatch) async {
     const softTimeout = Duration(seconds: 10);
-    const hardTimeout = Duration(seconds: 30);
+    // 互联网流受远端带宽、清单嵌套层数影响，缓冲时间可能明显超过局域网；
+    // 给更长的硬超时，避免稍慢的公开流被 10 秒就判死。
+    final hardTimeout = Duration(seconds: isNetworkStream ? 45 : 30);
     var waited = Duration.zero;
     var extended = false;
 
@@ -359,6 +636,26 @@ class PlaybackController {
       if (_disposed) return;
 
       final state = _player.state;
+      // 直播流（尤其是 HLS 直播）常常拿不到时长，不能把 duration>0 当成
+      // 唯一的「流已开始」依据。出现画面参数，或位置/缓冲已经推进，就
+      // 说明网络流确实在播放，交给首帧检查后不再走超时逻辑。
+      if (isNetworkStream) {
+        final params = state.videoParams;
+        final hasPicture = params.w != null && params.w! > 0;
+        final progressing =
+            state.position > Duration.zero || state.buffer > Duration.zero;
+        if (hasPicture || progressing) {
+          logLine(
+            'play',
+            '网络流已开始，用时 ${stopwatch.elapsedMilliseconds} ms，'
+                '时长 ${state.duration}，缓冲 ${state.buffer}',
+          );
+          final hasVideo =
+              hasPicture || _firstRealVideo(state.tracks.video) != null;
+          if (hasVideo) unawaited(_watchFirstPicture(stopwatch));
+          return;
+        }
+      }
       if (state.duration > Duration.zero) {
         logLine(
           'play',
@@ -369,20 +666,30 @@ class PlaybackController {
         );
         // 解封装成功不等于画得出来：显卡侧创建渲染表面失败时，时长、轨道
         // 都正常，画面却始终是黑的。再等一小会儿看视频参数有没有填上。
-        unawaited(_watchFirstPicture(stopwatch));
+        // 纯音频网络流没有视频轨，不能拿视频首帧去判超时。
+        if (!isNetworkStream ||
+            _firstRealVideo(state.tracks.video) != null) {
+          unawaited(_watchFirstPicture(stopwatch));
+        }
         return;
       }
 
-      // 缓冲位置在推进才是真的「还在加载」；playing 在命令下发就是真，
-      // 用它当进度会退化成无条件放宽到 30 秒。缓冲位置在推进说明数据
-      // 确实在进来，把时限放宽，避免慢速网络被当成故障。
-      if (!extended && waited >= softTimeout && state.buffer > Duration.zero) {
+      // 缓冲位置在推进才是真的「还在加载」；playing 在命令下发就是真。
+      // 互联网流在解析多级 HLS 清单时缓冲一直是 0，但 playing/buffering
+      // 仍能说明它没有失败，因此网络流允许据此放宽到硬超时。
+      final stillLoading = state.buffer > Duration.zero ||
+          (isNetworkStream && (state.playing || state.buffering));
+      if (!extended && waited >= softTimeout && stillLoading) {
         extended = true;
         logLine(
           'play',
-          '10 秒内还没解析出时长，但数据仍在进来'
-              '（已缓冲 ${state.buffer}，缓冲中=${state.buffering}），'
-              '继续等到 30 秒',
+          isNetworkStream
+              ? '10 秒内网络流尚未开始，但仍在加载/缓冲'
+                  '（缓冲 ${state.buffer}，缓冲中=${state.buffering}），'
+                  '继续等到 ${hardTimeout.inSeconds} 秒'
+              : '10 秒内还没解析出时长，但数据仍在进来'
+                  '（已缓冲 ${state.buffer}，缓冲中=${state.buffering}），'
+                  '继续等到 ${hardTimeout.inSeconds} 秒',
         );
       }
       if (!extended && waited >= softTimeout) break;
@@ -396,9 +703,13 @@ class PlaybackController {
     final render = _renderError;
     _errorController.add(
       render == null
-          ? '无法开始播放：服务端在 ${waited.inSeconds} 秒内没有返回可解析的媒体数据。'
-              '请确认服务端仍在运行、防火墙没有拦住端口，'
-              '详细原因已写入日志。'
+          ? (isNetworkStream
+              ? '无法开始播放：网络流在 ${waited.inSeconds} 秒内没有返回可解析的媒体数据。'
+                  '请检查网络连接、地址是否仍然有效，以及该地址是否需要登录或特定的请求头，'
+                  '详细原因已写入日志。'
+              : '无法开始播放：服务端在 ${waited.inSeconds} 秒内没有返回可解析的媒体数据。'
+                  '请确认服务端仍在运行、防火墙没有拦住端口，'
+                  '详细原因已写入日志。')
           : '无法开始播放：解码器报告「$render」。'
               '这通常是显卡驱动或硬件解码初始化失败，'
               '详细原因已写入日志。',
@@ -447,7 +758,9 @@ class PlaybackController {
   /// 按 id → 语言 → 标题的顺序匹配。只有 id 一个依据是不够的：同一部剧的
   /// 下一集常常换了轨序，id 对不上，用户会觉得「上次选的国语怎么没记住」。
   Future<void> _restoreTrackPreference() async {
-    if (!store.rememberTracks) return;
+    final prefs = this.prefs;
+    final mediaDetail = this.mediaDetail;
+    if (prefs == null || mediaDetail == null || !store.rememberTracks) return;
     final pref = await prefs.get(mediaDetail.path);
     if (pref == null || pref.isEmpty) return;
 
@@ -555,6 +868,8 @@ class PlaybackController {
 
   /// 挂载外挂字幕。
   Future<void> _loadExternalSubtitle(String path) async {
+    final client = this.client;
+    if (client == null) return;
     final uri = client.subtitleUri(path);
     await _player.setSubtitleTrack(
       SubtitleTrack.uri(uri.toString()),
@@ -567,7 +882,9 @@ class PlaybackController {
   /// 下一集）自动恢复。
   Future<void> selectSubtitle(SubtitleTrack? track, {String? sidecarPath}) async {
     await _player.setSubtitleTrack(track ?? SubtitleTrack.no());
-    if (!store.rememberTracks) return;
+    final prefs = this.prefs;
+    final mediaDetail = this.mediaDetail;
+    if (prefs == null || mediaDetail == null || !store.rememberTracks) return;
     // 音轨那条可能还停在 auto，用 [resolveCurrentTrack] 补成真实轨道，
     // 否则这次写入会把「用户本来在用的音轨」记成空，下次打开就不还原了。
     final current = await resolveCurrentTrack();
@@ -584,7 +901,9 @@ class PlaybackController {
   /// 切换音轨。
   Future<void> selectAudio(AudioTrack track) async {
     await _player.setAudioTrack(track);
-    if (!store.rememberTracks) return;
+    final prefs = this.prefs;
+    final mediaDetail = this.mediaDetail;
+    if (prefs == null || mediaDetail == null || !store.rememberTracks) return;
     final subtitle = (await resolveCurrentTrack()).subtitle;
     // 当前挂的是外挂字幕时，id 是 uri 形式，不能当成内嵌轨记下来；外挂
     // 字幕路径已经单独存在偏好里，这里把 subtitle 一并交给 describeTracks
@@ -646,6 +965,9 @@ class PlaybackController {
 
   /// 上报进度。位置没变就跳过，除非 [force]。
   Future<void> _reportProgress({bool force = false, bool finished = false}) async {
+    final client = this.client;
+    final mediaDetail = this.mediaDetail;
+    if (client == null || mediaDetail == null) return;
     final pos = position.inMilliseconds / 1000.0;
     final dur = duration.inMilliseconds / 1000.0;
     if (dur <= 0) return;
@@ -676,6 +998,9 @@ class PlaybackController {
   ///
   /// 服务端不装 ffprobe，这些信息只能由真正解码过文件的客户端提供。
   Future<void> _reportMetaIfNeeded() async {
+    final client = this.client;
+    final mediaDetail = this.mediaDetail;
+    if (client == null || mediaDetail == null) return;
     if (_metaReported) return;
     final state = _player.state;
     final meta = <String, Object?>{};

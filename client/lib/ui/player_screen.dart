@@ -5,9 +5,12 @@
 ///
 /// 打开视频时会列出所在目录的视频，控制栏的「上一个 / 下一个」与播完后的
 /// 自动连播都按这份同目录列表走；列表只有这一个视频时播完照旧退回列表。
+/// 互联网流地址使用 [PlayerScreen.network]：没有服务端详情、同目录列表与
+/// 续播记录，其余控制层与播放链路一致。
 library;
 
 import 'dart:async';
+import 'dart:io' show Platform;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -17,6 +20,7 @@ import 'package:window_manager/window_manager.dart';
 import '../api/pavl_client.dart';
 import '../app.dart';
 import '../player/folder_playlist.dart';
+import '../player/hdr_native_surface.dart';
 import '../player/playback_controller.dart';
 import '../store/app_store.dart';
 import '../util/app_log.dart';
@@ -32,14 +36,34 @@ class PlayerScreen extends StatefulWidget {
     required this.client,
     required this.path,
     required this.fallbackTitle,
-  });
+  })  : networkUrl = null,
+        networkCaFile = null;
+
+  /// 直接播放用户输入的互联网流地址。
+  const PlayerScreen.network({
+    super.key,
+    required this.store,
+    required String url,
+    required String title,
+    String? caFile,
+  })  : client = null,
+        path = '',
+        fallbackTitle = title,
+        networkUrl = url,
+        networkCaFile = caFile;
 
   final AppStore store;
-  final PavlClient client;
+  final PavlClient? client;
   final String path;
 
   /// 详情还没加载完时先显示的标题。
   final String fallbackTitle;
+
+  /// 非空表示直连互联网流。
+  final String? networkUrl;
+
+  /// 随包 CA 证书的本地路径，交给 mpv 做 HTTPS 校验。
+  final String? networkCaFile;
 
   @override
   State<PlayerScreen> createState() => _PlayerScreenState();
@@ -61,6 +85,10 @@ class _PlayerScreenState extends State<PlayerScreen> {
   /// 错误与弹窗回调都不能再影响当前这一集。
   int _generation = 0;
 
+  /// 原生 HDR 输出的宿主窗口（仅 Windows HDR 素材且切换成功时非空）。
+  HdrNativeSurface? _hdrSurface;
+  bool _nativeHdr = false;
+
   bool _controlsVisible = true;
   // 期望的全屏状态。按键处理里同步翻转，Esc 据此决定是退出全屏还是退出播放页。
   bool _fullscreen = false;
@@ -77,7 +105,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
   @override
   void initState() {
     super.initState();
-    _path = widget.path;
+    _path = widget.networkUrl ?? widget.path;
     _playlistReady = _loadPlaylist();
     _load();
   }
@@ -95,9 +123,23 @@ class _PlayerScreenState extends State<PlayerScreen> {
     }
     final controller = _controller;
     _controller = null;
+    final surface = _hdrSurface;
+    _hdrSurface = null;
     // dispose 里要上报最后一次进度，不能 await，用 unawaited 让它跑完。
     if (controller != null) {
-      unawaited(controller.dispose());
+      // 先让 mpv 停下来并解码器退出，再销毁它正在绘制的宿主窗口。
+      unawaited(
+        controller.dispose().whenComplete(() {
+          if (surface != null) {
+            Future<void>.delayed(
+              const Duration(milliseconds: 120),
+              surface.close,
+            );
+          }
+        }),
+      );
+    } else if (surface != null) {
+      surface.close();
     }
     if (_appliedFullscreen || _fullscreen) {
       _fullscreen = false;
@@ -108,9 +150,13 @@ class _PlayerScreenState extends State<PlayerScreen> {
 
   /// 列当前目录，找出同目录的所有视频。
   Future<void> _loadPlaylist() async {
+    // 网络流没有同目录播放列表：不显示上一个 / 下一个，播完退回来源页。
+    if (widget.networkUrl != null) return;
+    final client = widget.client;
+    if (client == null) return;
     final folder = parentFolderOf(widget.path);
     try {
-      final entries = await widget.client.browse(folder);
+      final entries = await client.browse(folder);
       if (!mounted) return;
       final playlist = FolderPlaylist.fromBrowse(entries, widget.path);
       // 当前项没有出现在视频列表里（目录里只剩音频/其它类型）：保留单条，
@@ -133,32 +179,56 @@ class _PlayerScreenState extends State<PlayerScreen> {
   /// 避免弹窗挡住自动连播，也避免切集落在上次位置。
   Future<void> _load({bool askResume = true}) async {
     final generation = ++_generation;
+    final networkUrl = widget.networkUrl;
     try {
-      final detail = await widget.client.media(_path);
+      final MediaDetail? detail;
+      final PlaybackController controller;
+      if (networkUrl != null) {
+        detail = null;
+        controller = PlaybackController.network(
+          store: widget.store,
+          url: networkUrl,
+          title: widget.fallbackTitle,
+          caFile: widget.networkCaFile,
+        );
+      } else {
+        detail = await widget.client!.media(_path);
+        if (!mounted || generation != _generation) return;
+        controller = PlaybackController(
+          client: widget.client!,
+          store: widget.store,
+          mediaDetail: detail,
+        );
+      }
       if (!mounted || generation != _generation) return;
-
-      final controller = PlaybackController(
-        client: widget.client,
-        store: widget.store,
-        mediaDetail: detail,
-      );
       controller.onCompleted.listen((_) {
         if (!mounted || generation != _generation) return;
         unawaited(_onCompleted(generation));
       });
       controller.onError.listen((message) {
         if (!mounted || generation != _generation) return;
+        if (_nativeHdr || _hdrSurface != null) _leaveNativeHdr();
         setState(() => _error = message);
       });
       controller.onVolumeChanged = _rememberVolume;
+      // 只有 Windows 才尝试原生 D3D11 输出；其它平台与显式禁用时保持
+      // 原来的纹理路径与 HDR→SDR 色调映射（onHdrDetected 为空即可）。
+      if (Platform.isWindows &&
+          Platform.environment['PAVL_NO_HDR_NATIVE'] != '1') {
+        controller.onHdrDetected = () {
+          if (!mounted || generation != _generation) return;
+          unawaited(_tryNativeHdr(controller, generation));
+        };
+      }
 
       setState(() {
         _detail = detail;
         _controller = controller;
+        _error = null;
       });
 
       var startAt = Duration.zero;
-      if (askResume) {
+      if (askResume && detail != null) {
         // 询问是否从上次位置继续。
         final resume = await _resolveResumePosition(detail);
         if (!mounted || generation != _generation) return;
@@ -168,7 +238,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
             barrierDismissible: false,
             builder: (_) => ResumePromptDialog(
               record: resume,
-              title: detail.title,
+              title: detail!.title,
               crossDevice: widget.store.crossDeviceProgress,
             ),
           );
@@ -214,6 +284,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
   /// 切到同一个文件夹里的另一个视频（按钮或播完自动连播）。
   Future<void> _switchTo(String path) async {
     if (path == _path) return;
+    _leaveNativeHdr();
     final controller = _controller;
     _controller = null;
     _detail = null;
@@ -222,6 +293,56 @@ class _PlayerScreenState extends State<PlayerScreen> {
     setState(() => _path = path);
     if (controller != null) unawaited(controller.dispose());
     await _load(askResume: false);
+  }
+
+  /// 检测到 HDR 素材后尝试切到 Windows 原生 D3D11 交换链输出。
+  ///
+  /// 不成功（非 Windows、宿主窗口或 D3D11 输出不可用）时什么都不改，
+  /// 播放继续走原有纹理 + 色调映射到 SDR 的路径。
+  Future<void> _tryNativeHdr(PlaybackController controller, int generation) async {
+    if (!Platform.isWindows || !mounted) return;
+    if (generation != _generation || _controller != controller) return;
+    if (_nativeHdr || _hdrSurface != null) return;
+    if (Platform.environment['PAVL_NO_HDR_NATIVE'] == '1') {
+      logLine('play', 'HDR：环境变量禁用原生输出，保持 SDR 纹理映射');
+      return;
+    }
+    final surface = HdrNativeSurface();
+    if (!surface.show()) return;
+    final switched = await controller.switchToNativeHdr(surface.hostHwnd!);
+    if (!switched ||
+        !mounted ||
+        generation != _generation ||
+        _controller != controller) {
+      surface.close();
+      return;
+    }
+    setState(() {
+      _hdrSurface = surface;
+      _nativeHdr = true;
+    });
+    logLine('play', 'HDR：原生输出已生效，播放页改为透明背景 + 原生视频层');
+  }
+
+  /// 退出原生 HDR 输出，恢复 Flutter 纹理/不透明背景。
+  void _leaveNativeHdr() {
+    final surface = _hdrSurface;
+    _hdrSurface = null;
+    if (surface != null) {
+      // 调用方紧接着会 dispose 旧控制器；稍等片刻再拆宿主窗口，避免 mpv
+      // 还在往一个已销毁的 HWND 上提交帧。
+      unawaited(
+        Future<void>.delayed(
+          const Duration(milliseconds: 150),
+          surface.close,
+        ),
+      );
+    }
+    if (_nativeHdr && mounted) {
+      setState(() => _nativeHdr = false);
+    } else {
+      _nativeHdr = false;
+    }
   }
 
   /// 记住用户调整后的音量：内存里立刻生效，后续新播放都沿用，写盘合并防抖。
@@ -272,7 +393,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
 
     // 本地模式：本机记录优先。
     try {
-      final own = await widget.client.getProgress(
+      final own = await widget.client!.getProgress(
         detail.path,
         deviceId: widget.store.deviceId,
       );
@@ -394,7 +515,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: Colors.black,
+      backgroundColor: _nativeHdr ? Colors.transparent : Colors.black,
       body: Focus(
         autofocus: true,
         onKeyEvent: _onKey,
@@ -427,6 +548,9 @@ class _PlayerScreenState extends State<PlayerScreen> {
 
   Widget _videoLayer() {
     if (_error != null) return _errorView();
+    // 原生 HDR 输出：画面由 Flutter 窗口后方的 mpv 交换链提供，这里不画
+    // 任何东西，让透明背景透出视频；控制层仍由 Flutter 绘制在上面。
+    if (_nativeHdr) return const SizedBox.expand();
     final controller = _controller;
     if (controller == null) {
       return const Center(child: CircularProgressIndicator());
@@ -567,7 +691,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
       context: context,
       builder: (_) => TrackMenuDialog(
         controller: controller,
-        detail: _detail!,
+        detail: _detail,
       ),
     );
     _scheduleHide();

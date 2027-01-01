@@ -18,11 +18,14 @@ class TrackMenuDialog extends StatefulWidget {
   const TrackMenuDialog({
     super.key,
     required this.controller,
-    required this.detail,
+    this.detail,
   });
 
   final PlaybackController controller;
-  final MediaDetail detail;
+
+  /// 局域网服务端媒体的详情。直连互联网流没有服务端详情，外挂字幕一节
+  /// 会自动隐藏，内嵌轨道仍可切换。
+  final MediaDetail? detail;
 
   @override
   State<TrackMenuDialog> createState() => _TrackMenuDialogState();
@@ -173,6 +176,8 @@ class _TrackMenuDialogState extends State<TrackMenuDialog> {
   }
 
   Widget _subtitleColumn() {
+    final detail = widget.detail;
+    final client = widget.controller.client;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -204,11 +209,13 @@ class _TrackMenuDialogState extends State<TrackMenuDialog> {
                 );
               }),
               // 外挂字幕：单独一节，和内部的风格区分开。
-              if (widget.detail.subtitles.isNotEmpty) ...[
+              if (detail != null &&
+                  client != null &&
+                  detail.subtitles.isNotEmpty) ...[
                 Padding(
                   padding: const EdgeInsets.fromLTRB(12, 16, 12, 6),
                   child: Text(
-                    widget.detail.subtitles.every((sub) => sub.sibling)
+                    detail.subtitles.every((sub) => sub.sibling)
                         ? '外挂字幕（同目录，未按文件名匹配）'
                         : '外挂字幕',
                     style: const TextStyle(
@@ -219,20 +226,16 @@ class _TrackMenuDialogState extends State<TrackMenuDialog> {
                     ),
                   ),
                 ),
-                ...widget.detail.subtitles.map(
+                ...detail.subtitles.map(
                   (sub) => _trackRow(
                     selected: _current.subtitle.id ==
-                        widget.controller.client
-                            .subtitleUri(sub.path)
-                            .toString(),
+                        client.subtitleUri(sub.path).toString(),
                     title: sub.name,
                     subtitle: _readableSize(sub.size),
                     onTap: () async {
                       await widget.controller.selectSubtitle(
                         SubtitleTrack.uri(
-                          widget.controller.client
-                              .subtitleUri(sub.path)
-                              .toString(),
+                          client.subtitleUri(sub.path).toString(),
                         ),
                         sidecarPath: sub.path,
                       );

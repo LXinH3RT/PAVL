@@ -19,6 +19,7 @@ import 'package:pavl_server/auth.dart';
 import 'package:pavl_server/config.dart';
 import 'package:pavl_server/native_dialogs.dart';
 import 'package:pavl_server/pavl_server.dart' as pavl;
+import 'package:pavl_server/progress_dialog.dart';
 import 'package:pavl_server/tray.dart';
 import 'package:pavl_server/update.dart' as upd;
 
@@ -162,8 +163,6 @@ Future<void> main(List<String> args) async {
         TrayMenuItem.info('地址  $home'),
         TrayMenuItem.info('PIN   ${config.pin}'),
         TrayMenuItem.separator(),
-        TrayMenuItem(TrayCommand.copyPin, '复制 PIN'),
-        TrayMenuItem(TrayCommand.openBrowser, '在浏览器中打开'),
         TrayMenuItem(TrayCommand.openDataDir, '打开数据目录'),
         TrayMenuItem.separator(),
         ..._rootMenuItems(config),
@@ -176,7 +175,7 @@ Future<void> main(List<String> args) async {
         TrayMenuItem(TrayCommand.exit, '退出'),
       ],
       onCommand: (id) async {
-        await _handleTrayCommand(id, config, store, server, home);
+        await _handleTrayCommand(id, config, store, server);
         // PIN 可能被改过，菜单里显示的那行要跟着变。
         tray?.refresh();
       },
@@ -237,18 +236,8 @@ Future<void> _handleTrayCommand(
   ServerConfig config,
   ConfigStore store,
   pavl.PavlServer server,
-  String home,
 ) async {
   switch (id) {
-    case TrayCommand.copyPin:
-      // 服务端没有窗口，借 PowerShell 的 Set-Clipboard 写剪贴板；
-      // 失败就退回到「打开浏览器」把 PIN 显示在页面上。
-      final ok = await _copyToClipboard(config.pin);
-      if (!ok) {
-        stderr.writeln('复制 PIN 失败，PIN 为 ${config.pin}');
-      }
-    case TrayCommand.openBrowser:
-      await _openUrl(home);
     case TrayCommand.openDataDir:
       await _openUrl(store.file.parent.path);
     case TrayCommand.addRoot:
@@ -351,7 +340,8 @@ Future<bool> _askConfirmAsync(
 
 /// 检查更新：查 GitHub，有新版本就问一句，再下载并交给新本体接管。
 ///
-/// 全程只有两个阻塞提示（结果 + 确认），网络请求在主 isolate 上跑。
+/// 结果与确认仍是两个阻塞提示；下载期间另开一个原生进度窗口（独立
+/// isolate），网络请求在主 isolate 上跑，HTTP 服务不会因此停下。
 Future<void> _checkUpdate(ServerConfig config, ConfigStore store) async {
   final dataDir = store.file.parent.path;
   upd.ReleaseInfo release;
@@ -394,16 +384,35 @@ Future<void> _checkUpdate(ServerConfig config, ConfigStore store) async {
   );
   if (!go) return;
 
+  NativeProgressDialog? progress;
+  try {
+    progress = await NativeProgressDialog.start(
+      title: 'PAVL 服务端更新',
+      heading: '正在下载 v${release.version} 服务端更新包…',
+      total: asset.size,
+    );
+  } on Object {
+    // 进度窗口起不来就退回原来的静默下载，不能拦住更新。
+    progress = null;
+  }
+
   File zip;
   try {
-    zip = await upd.downloadAsset(asset, dataDir: dataDir);
+    zip = await upd.downloadAsset(
+      asset,
+      dataDir: dataDir,
+      onProgress: (received, _) => progress?.update(received),
+    );
   } on upd.UpdateException catch (error) {
+    await progress?.close();
     await _showMessageAsync(
       '下载失败：\n${error.message}',
       caption: 'PAVL 更新失败',
       isError: true,
     );
     return;
+  } finally {
+    await progress?.close();
   }
 
   try {
@@ -489,23 +498,6 @@ bool _samePath(String a, String b) {
   }
 
   return norm(a) == norm(b);
-}
-
-/// 写系统剪贴板。
-Future<bool> _copyToClipboard(String text) async {
-  if (!Platform.isWindows) return false;
-  try {
-    final escaped = text.replaceAll("'", "''");
-    final result = await Process.run('powershell', [
-      '-NoProfile',
-      '-NonInteractive',
-      '-Command',
-      "Set-Clipboard -Value '$escaped'",
-    ]);
-    return result.exitCode == 0;
-  } on ProcessException {
-    return false;
-  }
 }
 
 /// 用系统默认程序打开 URL 或目录。

@@ -21,6 +21,7 @@ import '../app.dart';
 import '../store/app_store.dart';
 import '../util/app_log.dart';
 import 'player_screen.dart';
+import 'stream_url_dialog.dart';
 import 'widgets/library_tile.dart';
 
 /// 每页条数。取值考虑两点：足够填满一屏（避免首屏就要翻页），又不能让
@@ -209,6 +210,14 @@ class _LibraryScreenState extends State<LibraryScreen> {
             Text('片库', style: TextStyle(fontSize: 16)),
           ],
         ),
+        actions: [
+          IconButton(
+            tooltip: '播放网络地址',
+            onPressed: () => openNetworkStream(context, widget.store),
+            icon: const Icon(Icons.link),
+          ),
+          const SizedBox(width: 4),
+        ],
         backgroundColor: PavlColors.background,
         surfaceTintColor: Colors.transparent,
         elevation: 0,

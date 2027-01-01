@@ -19,6 +19,11 @@ dependencies:
   # 窗口管理：普通窗口 / 全屏 / 最小尺寸约束，播放页要切全屏。
   window_manager: ^0.4.3
 
+  # Windows 专属：用 Win32 API 创建 HDR 原生输出的宿主窗口，直接调用
+  # DwmEnableBlurBehindWindow / SetWindowPos，不引入 C++ 插件。
+  win32: 5.10.1
+  ffi: 2.1.3
+
   # 屏幕常亮：播放期间阻止系统休眠与熄屏，暂停或退出即释放。
   # 接入点在 lib/player/playback_controller.dart，跟着 player.stream.playing 走。
   wakelock_plus: ^1.2.8
@@ -49,6 +54,8 @@ flutter:
     - assets/LICENSE.txt
     - assets/fonts/MiSans-LICENSE.txt
     - assets/fonts/NOTICE.txt
+    - assets/stream/cacert.pem
+    - assets/stream/MPL-2.0.txt
 
   fonts:
     - family: MiSans

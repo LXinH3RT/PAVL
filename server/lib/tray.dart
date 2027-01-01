@@ -26,10 +26,8 @@ import 'tray_icon.dart';
 
 /// 托盘菜单命令。
 abstract final class TrayCommand {
-  static const int copyPin = 1001;
   static const int openDataDir = 1002;
   static const int regeneratePin = 1003;
-  static const int openBrowser = 1004;
   static const int addRoot = 1005;
   static const int changeRoots = 1006;
   static const int checkUpdate = 1007;
@@ -870,4 +868,3 @@ int _loadBrandIcon() {
     _free(buffer.cast());
   }
 }
-

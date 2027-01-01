@@ -21,6 +21,7 @@ import '../util/app_log.dart';
 import 'browse_screen.dart';
 import 'connect_panel.dart';
 import 'settings_screen.dart';
+import 'stream_url_dialog.dart';
 
 /// 主页。
 class HomeScreen extends StatefulWidget {
@@ -122,6 +123,9 @@ class _HomeScreenState extends State<HomeScreen> {
     if (mounted) setState(() {});
   }
 
+  /// 输入互联网流地址并直接播放，不需要先连接 PAVL 服务端。
+  Future<void> _playUrl() => openNetworkStream(context, widget.store);
+
   /// 拿到服务器后进入浏览页；未配对先走配对。
   Future<void> _enterServer(DiscoveredServer server) async {
     var connection = widget.store.serverById(server.serverId);
@@ -171,6 +175,11 @@ class _HomeScreenState extends State<HomeScreen> {
         elevation: 0,
         actions: [
           IconButton(
+            tooltip: '播放网络地址',
+            onPressed: _playUrl,
+            icon: const Icon(Icons.link),
+          ),
+          IconButton(
             tooltip: '设置',
             onPressed: _showSettings,
             icon: const Icon(Icons.settings_outlined),
@@ -178,18 +187,32 @@ class _HomeScreenState extends State<HomeScreen> {
           const SizedBox(width: 4),
         ],
       ),
-      body: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 720),
-          child: ConnectPanel(
-            servers: _found,
-            savedServers: widget.store.servers,
-            deviceId: widget.store.deviceId,
-            deviceName: widget.store.deviceName,
-            onConnected: _enterConnection,
-            onPickSaved: _enterConnection,
+      body: Column(
+        children: [
+          Expanded(
+            child: Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 720),
+                child: ConnectPanel(
+                  servers: _found,
+                  savedServers: widget.store.servers,
+                  deviceId: widget.store.deviceId,
+                  deviceName: widget.store.deviceName,
+                  onConnected: _enterConnection,
+                  onPickSaved: _enterConnection,
+                ),
+              ),
+            ),
           ),
-        ),
+          Padding(
+            padding: const EdgeInsets.only(bottom: 18),
+            child: TextButton.icon(
+              onPressed: _playUrl,
+              icon: const Icon(Icons.link, size: 18),
+              label: const Text('播放互联网流地址'),
+            ),
+          ),
+        ],
       ),
     );
   }
