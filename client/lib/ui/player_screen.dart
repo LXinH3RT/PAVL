@@ -20,6 +20,7 @@ import 'package:window_manager/window_manager.dart';
 import '../api/pavl_client.dart';
 import '../app.dart';
 import '../player/folder_playlist.dart';
+import '../player/ytdlp.dart';
 import '../player/local_media.dart';
 import '../player/hdr_native_surface.dart';
 import '../player/playback_controller.dart';
@@ -96,6 +97,9 @@ class _PlayerScreenState extends State<PlayerScreen> {
 
   /// 当前正在播放的路径。切到上一个/下一个时在本页内改它，不重新 push。
   String _path = '';
+
+  /// 解析 B 站视频页面后拿到的真实标题；其它网络流与本地文件为 null。
+  String? _streamTitle;
 
   /// 同目录视频列表，上一个/下一个与播完连播都从它取。
   FolderPlaylist _playlist = FolderPlaylist(paths: const [], index: -1);
@@ -217,9 +221,13 @@ class _PlayerScreenState extends State<PlayerScreen> {
     try {
       final MediaDetail? detail;
       final PlaybackController controller;
+      final String? streamTitle;
+      final String? streamNotice;
       if (widget.localPath != null) {
         // 本地文件：file:// URI 交给 libmpv 直接读盘；不经过服务端。
         detail = null;
+        streamTitle = null;
+        streamNotice = null;
         final filePath = _path;
         controller = PlaybackController.network(
           store: widget.store,
@@ -228,15 +236,32 @@ class _PlayerScreenState extends State<PlayerScreen> {
         );
       } else if (networkUrl != null) {
         detail = null;
+        // 开启 yt-dlp 后，网页视频地址先解析成可播放的音视频流；
+        // 直链或未开启时仍按原地址交给 libmpv 直接打开。
+        ResolvedMedia? resolved;
+        if (widget.store.ytdlpEnabled && shouldResolveWithYtDlp(networkUrl)) {
+          resolved = await resolveWebStream(networkUrl, store: widget.store);
+          if (!mounted || generation != _generation) return;
+          logLine(
+            'play',
+            '已通过 yt-dlp 解析${resolved.isLive ? '直播' : '视频'}：${resolved.title}',
+          );
+        }
+        streamTitle = resolved?.title;
+        streamNotice = resolved?.notice;
         controller = PlaybackController.network(
           store: widget.store,
-          url: networkUrl,
-          title: widget.fallbackTitle,
+          url: resolved?.url ?? networkUrl,
+          title: resolved?.title ?? widget.fallbackTitle,
           caFile: widget.networkCaFile,
+          headers: resolved?.headers,
+          audioUrl: resolved?.audioUrl,
         );
       } else {
         detail = await widget.client!.media(_path);
         if (!mounted || generation != _generation) return;
+        streamTitle = null;
+        streamNotice = null;
         controller = PlaybackController(
           client: widget.client!,
           store: widget.store,
@@ -266,9 +291,20 @@ class _PlayerScreenState extends State<PlayerScreen> {
 
       setState(() {
         _detail = detail;
+        _streamTitle = streamTitle;
         _controller = controller;
         _error = null;
       });
+
+      final notice = streamNotice;
+      if (notice != null && notice.isNotEmpty) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!mounted) return;
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text(notice)),
+          );
+        });
+      }
 
       var startAt = Duration.zero;
       if (askResume && detail != null) {
@@ -293,6 +329,10 @@ class _PlayerScreenState extends State<PlayerScreen> {
       await controller.open(startAt: startAt);
       if (!mounted || generation != _generation) return;
       _scheduleHide();
+    } on StreamResolveException catch (error) {
+      if (!mounted || generation != _generation) return;
+      logLine('play', '解析播放地址失败：${error.message}');
+      setState(() => _error = error.message);
     } on PavlApiError catch (error) {
       if (!mounted || generation != _generation) return;
       setState(() => _error = error.message);
@@ -331,6 +371,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
     final controller = _controller;
     _controller = null;
     _detail = null;
+    _streamTitle = null;
     _error = null;
     _playlist = _playlist.withCurrent(path);
     setState(() => _path = path);
@@ -748,9 +789,10 @@ class _PlayerScreenState extends State<PlayerScreen> {
             child: Text(
               _detail?.title.isNotEmpty == true
                   ? _detail!.title
-                  : (_path == widget.path
-                      ? widget.fallbackTitle
-                      : (_playlist.nameOf(_path) ?? widget.fallbackTitle)),
+                  : (_streamTitle ??
+                      (_path == widget.path
+                          ? widget.fallbackTitle
+                          : (_playlist.nameOf(_path) ?? widget.fallbackTitle))),
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: const TextStyle(

@@ -161,11 +161,21 @@ class _StreamUrlDialogState extends State<StreamUrlDialog> {
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
-      title: const Row(
+      title: Row(
+        mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(Icons.link, size: 18, color: PavlColors.accent),
-          SizedBox(width: 9),
-          Text('播放地址', style: PavlText.title2),
+          const Icon(Icons.link, size: 18, color: PavlColors.accent),
+          const SizedBox(width: 9),
+          const Text('播放地址', style: PavlText.title2),
+          const SizedBox(width: 2),
+          PavlInfoButton(
+            title: '播放地址',
+            message: '支持 HTTP(S) 的 HLS（m3u8）、DASH、FLV、MP4、MKV、WebM，'
+                '以及 RTMP(S)、RTSP(S)；视频网站页面地址（B 站、虎牙、抖音等）需要在'
+                '「设置 → 播放源 → 网络视频解析」开启 yt-dlp；也支持本机文件/文件夹路径'
+                '（文件夹按文件名顺序播放其中的视频）。由播放器直接解码，'
+                '不经过 PAVL 服务端；需要登录、会员或特定请求头的地址可能无法播放。',
+          ),
         ],
       ),
       content: ConstrainedBox(
@@ -174,12 +184,6 @@ class _StreamUrlDialogState extends State<StreamUrlDialog> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            const Text(
-              '粘贴视频或直播流地址，或填写本机文件、文件夹路径，'
-              '由播放器直接解码，不需要连接 PAVL 服务端。',
-              style: TextStyle(fontSize: 12.5, color: PavlColors.textDim, height: 1.45),
-            ),
-            const SizedBox(height: 12),
             TextField(
               controller: _controller,
               focusNode: _focus,
@@ -202,14 +206,6 @@ class _StreamUrlDialogState extends State<StreamUrlDialog> {
                   onPressed: _paste,
                 ),
               ),
-            ),
-            const SizedBox(height: 10),
-            const Text(
-              '支持 HTTP(S) 的 HLS（m3u8）、DASH、FLV、MP4、MKV、WebM，'
-              '以及 RTMP(S)、RTSP(S)；也支持本机文件/文件夹路径'
-              '（文件夹按文件名顺序播放其中的视频）。有些地址需要登录或特定请求头，'
-              '这类地址可能无法直接播放。',
-              style: TextStyle(fontSize: 11.5, color: PavlColors.textDim, height: 1.5),
             ),
           ],
         ),

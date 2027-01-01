@@ -368,17 +368,15 @@ class _SettingsScreenState extends State<SettingsScreen> {
               _KvTile(
                 label: '客户端版本',
                 value: appVersion,
-                hint: '点击检查本地更新',
                 onTap: () => showUpdateDialog(context),
               ),
               _KvTile(
                 label: '服务端版本',
                 value: _serverVersionText,
-                hint: connection == null ? null : '服务端更新在它自己的托盘菜单里',
+                infoText: connection == null ? null : '服务端更新在它自己的托盘菜单里。',
               ),
               _LinkTile(
                 title: '许可',
-                subtitle: 'PAVL 与第三方组件的许可条款',
                 onTap: _showLicense,
               ),
             ],
@@ -434,10 +432,23 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   ],
                 ),
                 const SizedBox(height: 10),
-                SelectableText(
-                  '${logFile().path}'
-                  '${File(logFile().path).existsSync() ? '' : '（还没有生成，播一次就会出现）'}',
-                  style: PavlText.footnote.copyWith(color: PavlColors.textDim),
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(
+                      child: SelectableText(
+                        logFile().path,
+                        style: PavlText.footnote.copyWith(
+                          color: PavlColors.textDim,
+                        ),
+                      ),
+                    ),
+                    if (!File(logFile().path).existsSync())
+                      PavlInfoButton(
+                        title: '日志',
+                        message: '日志还没有生成，播放一次后就会出现。',
+                      ),
+                  ],
                 ),
               ],
             ),
@@ -531,13 +542,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
   String _scrapeStatusText(ScrapeConfig scrape) {
     final count = scrape.recordCount;
     if (scrape.running) {
-      return '正在后台刮削，可以继续浏览，完成后回到这里看结果。';
+      return '正在后台刮削，可继续浏览。';
     }
     if (count <= 0) {
-      return '还没有刮到任何影片。点「刮削整个片库」开始，'
-          '片名与文件名差别较大时可能找不到，可以再手动挑。';
+      return '还没有刮削记录。';
     }
-    return '已经刮到 $count 部影片。';
+    return '已刮削 $count 部影片。';
   }
 
   /// 勾选或取消一个来源。
@@ -592,7 +602,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
       context: context,
       builder: (context) => AlertDialog(
         title: const Text('清除刮削记录'),
-        content: const Text('会删掉服务端保存的全部刮削信息与海报，下次要重新刮。'),
+        content: const Text('会删除服务端保存的全部刮削信息与海报，需要重新刮削。'),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context, false),
@@ -874,15 +884,15 @@ class _KvTile extends StatelessWidget {
     required this.label,
     required this.value,
     this.onTap,
-    this.hint,
+    this.infoText,
   });
 
   final String label;
   final String value;
   final VoidCallback? onTap;
 
-  /// 值下面的一行小字，只在可点时用得上。
-  final String? hint;
+  /// 隐藏的说明：非空时行尾显示 ⓘ，点按弹出（不用于整行可点的行）。
+  final String? infoText;
 
   @override
   Widget build(BuildContext context) {
@@ -920,19 +930,11 @@ class _KvTile extends StatelessWidget {
                     height: 1.4,
                   ),
                 ),
-                if (hint != null)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 2),
-                    child: Text(
-                      hint!,
-                      style: PavlText.footnote.copyWith(
-                        color: PavlColors.tertiary,
-                      ),
-                    ),
-                  ),
               ],
             ),
           ),
+          if (infoText != null)
+            PavlInfoButton(title: label, message: infoText!),
           if (onTap != null)
             const Padding(
               padding: EdgeInsets.only(left: 8, top: 2),
@@ -953,12 +955,10 @@ class _KvTile extends StatelessWidget {
 class _LinkTile extends StatelessWidget {
   const _LinkTile({
     required this.title,
-    this.subtitle,
     required this.onTap,
   });
 
   final String title;
-  final String? subtitle;
   final VoidCallback onTap;
 
   @override
@@ -980,15 +980,6 @@ class _LinkTile extends StatelessWidget {
                       title,
                       style: PavlText.body.copyWith(fontWeight: FontWeight.w400),
                     ),
-                    if (subtitle != null) ...[
-                      const SizedBox(height: 2),
-                      Text(
-                        subtitle!,
-                        style: PavlText.footnote.copyWith(
-                          color: PavlColors.textDim,
-                        ),
-                      ),
-                    ],
                   ],
                 ),
               ),

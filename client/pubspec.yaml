@@ -24,6 +24,10 @@ dependencies:
   win32: 5.10.1
   ffi: 2.1.3
 
+  # 网络视频解析：crypto 校验 yt-dlp 下载完整性；file_selector 导入 cookies.txt。
+  crypto: ^3.0.8
+  file_selector: ^1.0.3
+
   # 屏幕常亮：播放期间阻止系统休眠与熄屏，暂停或退出即释放。
   # 接入点在 lib/player/playback_controller.dart，跟着 player.stream.playing 走。
   wakelock_plus: ^1.2.8

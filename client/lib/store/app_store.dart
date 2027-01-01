@@ -213,6 +213,15 @@ class AppStore {
   /// 峰值并抬起中低电平。想保留原始动态或做听感对比时可以关掉。
   bool audioBalance = true;
 
+  /// 是否启用 yt-dlp 网页视频解析（默认关闭）。
+  bool ytdlpEnabled = false;
+
+  /// 手动指定的 yt-dlp 可执行文件路径；空串表示使用 PAVL 自动下载的那份。
+  String ytdlpPath = '';
+
+  /// 浏览器登录态来源：none / chrome / edge / firefox / safari。
+  String browserCookies = 'none';
+
   static AppStore? _instance;
 
   /// 载入单例。
@@ -273,6 +282,13 @@ class AppStore {
     useScrape = json['useScrape'] as bool? ?? false;
     volume = normalizeVolume(json['volume']);
     audioBalance = json['audioBalance'] as bool? ?? true;
+    ytdlpEnabled = json['ytdlpEnabled'] as bool? ?? false;
+    ytdlpPath = json['ytdlpPath'] as String? ?? '';
+    final browser = json['browserCookies'] as String? ?? 'none';
+    browserCookies = const {'none', 'chrome', 'edge', 'firefox', 'safari'}
+            .contains(browser)
+        ? browser
+        : 'none';
 
     final rawServers = json['servers'];
     if (rawServers is List) {
@@ -372,6 +388,9 @@ class AppStore {
       'useScrape': useScrape,
       'volume': volume,
       'audioBalance': audioBalance,
+      'ytdlpEnabled': ytdlpEnabled,
+      'ytdlpPath': ytdlpPath,
+      'browserCookies': browserCookies,
       'servers': servers.map((e) => e.toJson()).toList(),
       'streams': streams.map((e) => e.toJson()).toList(),
       'serverOpenedAt': serverOpenedAt,

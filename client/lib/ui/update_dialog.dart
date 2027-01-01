@@ -16,6 +16,7 @@ import '../core/update_service.dart';
 import '../util/app_exit.dart';
 import '../util/app_log.dart';
 import '../util/build_info.dart';
+import 'widgets/apple_ui.dart';
 
 /// 打开「检查更新」弹窗。
 Future<void> showUpdateDialog(BuildContext context) {
@@ -236,6 +237,11 @@ class _UpdateDialogState extends State<_UpdateDialog> {
               style: PavlText.title2,
             ),
           ),
+          PavlInfoButton(
+            title: "检查更新",
+            message: "下载完成后会先替换文件再自动重启，数据目录里的东西不受影响。",
+            warn: true,
+          ),
           IconButton(
             tooltip: "关闭",
             icon: const Icon(Icons.close, size: 20),
@@ -303,7 +309,7 @@ class _UpdateDialogState extends State<_UpdateDialog> {
               child: CircularProgressIndicator(strokeWidth: 2),
             ),
             SizedBox(width: 10),
-            Text("正在检查 GitHub 上的最新版本…", style: TextStyle(fontSize: 12.5)),
+            Text("正在检查更新…", style: TextStyle(fontSize: 12.5)),
           ],
         );
 
@@ -353,17 +359,14 @@ class _UpdateDialogState extends State<_UpdateDialog> {
       case _Phase.ready:
         if (_manager.ready) {
           return const Text(
-            "新版本已经下载完成，点「安装并重启」即可换到新版本。",
+            "已下载完成，点「安装并重启」即可更新。",
             style: TextStyle(fontSize: 12.5),
           );
         }
         if (_note.isNotEmpty) {
           return Text(_note, style: const TextStyle(fontSize: 12.5));
         }
-        return const Text(
-          "下载完成后会先替换文件再自动重启，数据目录里的东西不受影响。",
-          style: TextStyle(fontSize: 12.5, color: PavlColors.textDim, height: 1.5),
-        );
+        return const SizedBox.shrink();
     }
   }
 

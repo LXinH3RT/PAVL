@@ -211,6 +211,7 @@ class ServerConfig {
     this.enableDiscovery = true,
     this.discoveryPort = 45789,
     this.hideEmptyDirs = true,
+    this.autoStart = false,
     this.scrape = const ScrapeSettings(),
   }) : roots = roots ?? <RootDir>[];
 
@@ -238,6 +239,11 @@ class ServerConfig {
   /// UDP 发现端口。
   int discoveryPort;
 
+  /// 是否在用户登录 Windows 时自动启动服务端（当前用户注册表 Run 项）。
+  ///
+  /// 只在 Windows 上生效；实际注册表写入由托盘菜单开关与启动同步负责。
+  bool autoStart;
+
   /// 浏览目录时是否隐藏「子树里没有任何视频/音频」的目录。
   ///
   /// 默认开启：与影片混放在同一个根目录下的软件目录、资料目录不会出现在
@@ -260,6 +266,7 @@ class ServerConfig {
         'enableDiscovery': enableDiscovery,
         'discoveryPort': discoveryPort,
         'hideEmptyDirs': hideEmptyDirs,
+        'autoStart': autoStart,
         'scrape': scrape.toJson(),
       };
 
@@ -287,6 +294,7 @@ class ServerConfig {
       hideEmptyDirs: json['hideEmptyDirs'] is bool
           ? json['hideEmptyDirs']! as bool
           : true,
+      autoStart: json['autoStart'] is bool ? json['autoStart']! as bool : false,
       scrape: ScrapeSettings.fromJson(json['scrape']),
     );
   }

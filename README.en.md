@@ -53,7 +53,7 @@ Which formats play is a property of the client, not of the server.
 | **Resume** | Reopening a file offers the previous position: start over or continue; from 90% on a file counts as watched, so no prompt and no entry in recently played |
 | **Settings** | A dedicated page with three sections down the left: playback, sources, about. The rail moves to the top when the window narrows; servers and stream connections are added and removed directly in Sources, and the scraping switches sit in the lower half of Playback |
 | **Portable** | Both the server and the Windows client keep data, logs and temporary files in a `PAVL-data/` folder next to the executable, so copying the folder is enough. If the server ends up in a read-only location it falls back to `%APPDATA%\PAVL` |
-| **Tray** | The server lives in the notification area; right-click to add or change shared folders, stop sharing one of them, read the address and PIN, or change the HTTP port (default 8765, 1–65535; the new port is test-bound first and the switch updates the UDP discovery beacon and config, keeping the old port if binding fails). Folder changes take effect immediately without a restart; a port change rebinds the listener right away |
+| **Tray** | The server lives in the notification area; right-click to add or change shared folders, stop sharing one of them, read the address and PIN, toggle auto-start at Windows login (written to the current user's registry Run key, no admin rights; removing it on disable, path refreshed on next start after moving the exe), or change the HTTP port (default 8765, 1–65535; the new port is test-bound first and the switch updates the UDP discovery beacon and config, keeping the old port if binding fails). Folder changes take effect immediately without a restart; a port change rebinds the listener right away |
 | **Updates** | The client version row in Settings → About and the version entry in the server tray menu can both be clicked to check the latest GitHub release; the download is applied in place and a restart picks it up, keeping pairing, progress and the library index |
 | **Diagnostics** | Playback failures report a reason and the log location; sensitive fields such as tokens are redacted |
 
@@ -75,7 +75,7 @@ Which formats play is a property of the client, not of the server.
 2. On first run it asks for a folder to share; you can also pass one:
    `pavl.exe --root "D:\Videos"`.
 3. If Windows shows a firewall prompt, allow access.
-4. Right-click the tray icon to see the server address and the current PIN, to review paired devices and revoke one (with a confirmation dialog) or all of them, and to change the HTTP port via 「修改端口…」 (default 8765; `pavl.exe --port <port>` works too). Clients discover the new port automatically; devices that added this server manually need their port updated.
+4. Right-click the tray icon to see the server address and the current PIN, to review paired devices and revoke one (with a confirmation dialog) or all of them, to toggle auto-start at Windows login (stored in the current user's registry Run key, no admin rights; removed on disable and re-pointed to the current exe on the next start if the folder moved), and to change the HTTP port via 「修改端口…」 (default 8765; `pavl.exe --port <port>` works too). Clients discover the new port automatically; devices that added this server manually need their port updated.
 
 **Client** (the machine watching)
 
@@ -149,6 +149,21 @@ Mozilla CA bundle (curl.se `cacert.pem`), extracted to app data on first use and
 advances, or video parameters appear, instead of waiting for a duration. Verified on both
 Windows and macOS; on macOS HTTPS uses the system trust store and the bundled CA is available
 as well.
+
+Web video pages (Bilibili video/live, Huya, Douyin, etc.) can be resolved through the optional
+yt-dlp integration: enable it under Settings → Sources → Web video parsing, and PAVL can download
+yt-dlp automatically (about 20–30 MB from GitHub Releases or a mirror, verified by SHA-256) or you
+can point PAVL at a manually downloaded binary. The resolved URL and headers are handed to libmpv;
+separate video/audio formats (DASH) load an external audio track. yt-dlp is a third-party tool
+(Unlicense) and does not break DRM: membership/DRM content, login-gated content (may work after
+configuring cookies) and unsupported sites produce a clear error. Without yt-dlp enabled, web page
+URLs are still tried as direct links.
+Login cookies can be imported or pasted on the same settings page (Netscape cookies.txt, stored in
+the client data directory, local only, never uploaded to the server or logged); resolution passes
+`--cookies` to yt-dlp and writes updated cookies back. You can also choose a browser login state:
+each resolution uses `--cookies-from-browser` to read that browser's current cookies without
+storing a copy, falling back to cookies.txt with a reason if that fails. Resolution requires
+network access; offline web pages cannot be resolved.
 
 Saved connections also accept local paths: Windows drive paths (`D:\Videos\sample.mp4`), UNC
 paths, POSIX absolute paths, `~/...` and `file://` URIs. The path is handed to libmpv to read
@@ -298,6 +313,7 @@ PAVL/
 │     ├─ library_groups.dart   Folder grouping and paging units for the library
 │     ├─ scrape/               Scraping: source adapters, matching, record and poster storage, background jobs
 │     ├─ auth.dart             PIN pairing, tokens, device management
+│     ├─ autostart.dart        Windows auto-start at login (current user Run key)
 │     ├─ discovery.dart        UDP broadcast discovery
 │     ├─ streaming.dart        HTTP Range file serving
 │     ├─ subtitle_match.dart   Sidecar subtitle matching
@@ -462,9 +478,12 @@ icon and the native dialogs.
   bt.709 and shows wrong colors, while Profile 8.1 is handled as HDR10 (the RPU is ignored). HDR is
   fully verified on Windows; network streams and HDR10 / HLG recognition have been verified on
   macOS, and Dolby Vision needs a newer core.
-* Network streams must be directly reachable: DRM-protected, login / cookie-gated or
-  custom-Referer / header-only URLs and web player pages are not supported; no web video
-  extraction (yt-dlp) is bundled.
+* Web video page URLs among network streams rely on the optional yt-dlp integration (enable it
+  in settings and download or point to a binary): it does not break DRM, so paid/DRM content on
+  iQiyi/Tencent/Youku etc. generally will not play; sites yt-dlp does not support (e.g. Douyin
+  live, Kuaishou) produce a clear error; login-gated content needs cookies.txt or a browser login
+  state (membership/DRM content still cannot be resolved). With yt-dlp disabled, web pages are
+  still tried as direct links. Both resolution and online playback need network access.
 * Windows HDR passthrough requires HDR to be enabled for that display in Windows
   (Settings → System → Display → Use HDR) and the player window to sit on the HDR display. With
   HDR off it falls back to SDR tone mapping without error. On this path the picture comes from a

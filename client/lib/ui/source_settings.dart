@@ -15,10 +15,12 @@ import '../api/pavl_client.dart';
 import '../app.dart';
 import '../player/local_media.dart';
 import '../player/stream_url.dart';
+import '../player/ytdlp.dart';
 import '../store/app_store.dart';
 import '../util/app_log.dart';
 import '../util/platform_support.dart';
 import 'widgets/apple_ui.dart';
+import 'widgets/ytdlp_settings.dart';
 
 /// 「播放源」设置分类的正文。
 class SourcesSettingsPane extends StatefulWidget {
@@ -36,6 +38,7 @@ class _SourcesSettingsPaneState extends State<SourcesSettingsPane> {
   final _pin = TextEditingController();
   final _pinFocus = FocusNode();
   final _url = TextEditingController();
+  final _ytdlpKey = GlobalKey<YtDlpSettingsSectionState>();
 
   String? _serverError;
   String? _serverInfo;
@@ -59,17 +62,10 @@ class _SourcesSettingsPaneState extends State<SourcesSettingsPane> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(4, 4, 4, 0),
-          child: Text(
-            '添加服务器与播放连接后，它们共享的内容会直接显示在首页。',
-            style: PavlText.footnote.copyWith(
-              color: PavlColors.textDim,
-              height: 1.5,
-            ),
-          ),
+        const PavlSectionHeader(
+          '服务器',
+          infoText: '地址填服务端的 IP 或主机名；PIN 在服务端托盘菜单里查看。',
         ),
-        const PavlSectionHeader('服务器'),
         PavlCard(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -124,16 +120,16 @@ class _SourcesSettingsPaneState extends State<SourcesSettingsPane> {
                 child: Row(
                   children: [
                     Expanded(
-                      child: Text(
-                        _serverInfo ?? '连接成功后，这个服务器共享的文件夹会出现在首页。',
-                        style: PavlText.footnote.copyWith(
-                          color: _serverInfo != null
-                              ? PavlColors.success
-                              : PavlColors.textDim,
-                        ),
-                      ),
+                      child: _serverInfo == null
+                          ? const SizedBox.shrink()
+                          : Text(
+                              _serverInfo!,
+                              style: PavlText.footnote.copyWith(
+                                color: PavlColors.success,
+                              ),
+                            ),
                     ),
-                    const SizedBox(width: 12),
+                    if (_serverInfo != null) const SizedBox(width: 12),
                     FilledButton(
                       onPressed: _busy ? null : _submitServer,
                       child: _busy
@@ -158,10 +154,13 @@ class _SourcesSettingsPaneState extends State<SourcesSettingsPane> {
             _serverError!,
             color: PavlColors.danger,
             padding: const EdgeInsets.fromLTRB(4, 7, 4, 0),
-          )
-        else
-          const PavlFootnote('地址填服务端的 IP 或主机名，PIN 在服务端托盘菜单里查看。'),
-        const PavlSectionHeader('播放连接'),
+          ),
+        const PavlSectionHeader(
+          '播放连接',
+          infoText: '支持 HTTP(S)、RTMP(S)、RTSP(S) 网络地址，视频网站页面地址'
+              '（B 站、虎牙等，需要开启下方的 yt-dlp 解析），以及本机文件/文件夹路径'
+              '（如 D:\\视频\\示例.mp4；文件夹按文件名顺序播放其中的视频）。',
+        ),
         PavlCard(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -195,16 +194,8 @@ class _SourcesSettingsPaneState extends State<SourcesSettingsPane> {
                 child: Row(
                   children: [
                     Expanded(
-                      child: Text(
-                        '支持 HTTP(S)、RTMP(S)、RTSP(S) 网络地址，'
-                        '以及本机文件/文件夹路径（如 D:\\视频\\示例.mp4；'
-                        '文件夹按文件名顺序播放其中的视频）。',
-                        style: PavlText.footnote.copyWith(
-                          color: PavlColors.textDim,
-                        ),
-                      ),
+                      child: const SizedBox.shrink(),
                     ),
-                    const SizedBox(width: 12),
                     FilledButton(
                       onPressed: _busy ? null : _submitUrl,
                       child: const Text('添加'),
@@ -221,7 +212,15 @@ class _SourcesSettingsPaneState extends State<SourcesSettingsPane> {
             color: PavlColors.danger,
             padding: const EdgeInsets.fromLTRB(4, 7, 4, 0),
           ),
-        const PavlSectionHeader('已保存的源'),
+        const PavlSectionHeader(
+          '网络视频解析',
+          infoText: '网页视频地址（B 站、虎牙、抖音等）需要 yt-dlp 解析：开启后可自动下载 yt-dlp，也可以手动下载后指定路径。解析需要联网；登录后才能观看或更高清晰度的内容，可在下方配置 Cookie。',
+        ),
+        YtDlpSettingsSection(key: _ytdlpKey, store: store),
+        const PavlSectionHeader(
+          '已保存的源',
+          infoText: '首页按在线状态与最近打开时间排序；离线服务器的内容点击后会尝试重连。',
+        ),
         if (store.servers.isEmpty && store.streams.isEmpty)
           const PavlFootnote('还没有添加任何源。')
         else
@@ -236,9 +235,6 @@ class _SourcesSettingsPaneState extends State<SourcesSettingsPane> {
               ],
             ),
           ),
-        const PavlFootnote(
-          '首页按在线状态与最近打开时间排序；离线服务器的内容点击后会尝试重连。',
-        ),
       ],
     );
   }
@@ -429,12 +425,61 @@ class _SourcesSettingsPaneState extends State<SourcesSettingsPane> {
       setState(() => _urlError = '这个播放地址已经添加过了');
       return;
     }
+    if (!result.isLocal &&
+        shouldResolveWithYtDlp(url) &&
+        !widget.store.ytdlpEnabled) {
+      final enable = await _askEnableYtDlp();
+      if (!mounted) return;
+      if (enable == null) return;
+      if (enable) {
+        widget.store.ytdlpEnabled = true;
+        setState(() {});
+        await widget.store.save();
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          _ytdlpKey.currentState?.ensureToolReady();
+        });
+      }
+    }
     await widget.store.addStream(title: title, url: url);
     if (!mounted) return;
     _url.clear();
     setState(() => _urlError = null);
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(content: Text('已添加播放连接：$title')),
+    );
+  }
+
+  /// 添加网页视频地址时提醒开启 yt-dlp。
+  ///
+  /// 返回 null 表示取消添加；true 表示去开启（随后自动下载/使用已有 yt-dlp）；
+  /// false 表示仍然按直链添加。
+  Future<bool?> _askEnableYtDlp() {
+    return showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('这个地址需要 yt-dlp 解析'),
+        content: Text(
+          '这是一个视频网站页面地址，不是直接的媒体流。播放它需要开启「网络视频解析」中的 yt-dlp：\n\n'
+          '· PAVL 可以自动下载 yt-dlp（约 20–30 MB，需要联网）\n'
+          '· 也可以手动下载 yt-dlp 后填写路径\n\n'
+          '开启后，网页地址会交给 yt-dlp 解析；直链地址不受影响。',
+          style: PavlText.callout.copyWith(height: 1.5),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('取消'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('仍然添加'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('去开启'),
+          ),
+        ],
+      ),
     );
   }
 

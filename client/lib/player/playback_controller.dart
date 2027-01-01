@@ -34,7 +34,9 @@ class PlaybackController {
   })  : prefs = TrackPrefs(client: client, store: store),
         networkUrl = null,
         networkTitle = null,
-        networkCaFile = null {
+        networkCaFile = null,
+        networkHeaders = null,
+        networkAudioUrl = null {
     _init();
   }
 
@@ -47,12 +49,16 @@ class PlaybackController {
     required String url,
     String? title,
     String? caFile,
+    Map<String, String>? headers,
+    String? audioUrl,
   })  : client = null,
         mediaDetail = null,
         prefs = null,
         networkUrl = url,
         networkTitle = title ?? '',
-        networkCaFile = caFile {
+        networkCaFile = caFile,
+        networkHeaders = headers,
+        networkAudioUrl = audioUrl {
     _init();
   }
 
@@ -71,6 +77,12 @@ class PlaybackController {
 
   /// 随包 CA 证书释放到本地后的路径；用于 HTTPS 流证书校验。
   final String? networkCaFile;
+
+  /// 打开网络流时要带的请求头（如站点 CDN 要求的 Referer / User-Agent）。
+  final Map<String, String>? networkHeaders;
+
+  /// 音视频分离时的外挂音频地址（yt-dlp 解析 DASH 等格式时给出）。
+  final String? networkAudioUrl;
 
   /// 当前播放的是否为用户输入的互联网流。
   bool get isNetworkStream => networkUrl != null;
@@ -571,7 +583,7 @@ class PlaybackController {
       await _player.open(
         Media(
           uri.toString(),
-          httpHeaders: client?.mediaHeaders,
+          httpHeaders: networkHeaders ?? client?.mediaHeaders,
           start: resume,
         ),
         play: true,
@@ -579,6 +591,20 @@ class PlaybackController {
     } catch (error) {
       logLine('play', 'open 失败：$error');
       rethrow;
+    }
+
+    final audioUrl = networkAudioUrl;
+    if (audioUrl != null && audioUrl.isNotEmpty) {
+      try {
+        await _player.setAudioTrack(AudioTrack.uri(audioUrl, title: '外挂音轨'));
+        final uri = Uri.tryParse(audioUrl);
+        logLine(
+          'play',
+          '已加载外挂音轨 ${uri == null ? '(地址无效)' : redactStreamUrl(uri)}',
+        );
+      } catch (error) {
+        logLine('play', '加载外挂音轨失败：$error');
+      }
     }
 
     // 恢复上次的音轨字幕选择。
@@ -715,7 +741,8 @@ class PlaybackController {
       render == null
           ? (isNetworkStream
               ? '无法开始播放：网络流在 ${waited.inSeconds} 秒内没有返回可解析的媒体数据。'
-                  '请检查网络连接、地址是否仍然有效，以及该地址是否需要登录或特定的请求头，'
+                  '请检查网络连接、地址是否仍然有效，以及该地址是否需要登录或特定的请求头；'
+                  '如果是视频网站页面地址，请在「设置 → 播放源 → 网络视频解析」里开启 yt-dlp，'
                   '详细原因已写入日志。'
               : '无法开始播放：服务端在 ${waited.inSeconds} 秒内没有返回可解析的媒体数据。'
                   '请确认服务端仍在运行、防火墙没有拦住端口，'

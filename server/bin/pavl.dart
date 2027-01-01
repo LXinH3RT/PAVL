@@ -15,6 +15,7 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:isolate';
 
+import 'package:pavl_server/autostart.dart' as autostart;
 import 'package:pavl_server/auth.dart';
 import 'package:pavl_server/config.dart';
 import 'package:pavl_server/native_dialogs.dart';
@@ -143,6 +144,14 @@ Future<void> main(List<String> args) async {
     }
   }
 
+  // 开启过开机自启动时，每次启动都把注册表项校正到当前 exe 路径（换目录后自动更新）。
+  if (autostart.autoStartSupported && config.autoStart) {
+    final autoStartError = autostart.applyAutoStart(true);
+    if (autoStartError != null) {
+      logLine('开机自启动同步失败：$autoStartError');
+    }
+  }
+
   final server = await pavl.startServer(
     config: config,
     configStore: store,
@@ -169,6 +178,13 @@ Future<void> main(List<String> args) async {
         TrayMenuItem.separator(),
         TrayMenuItem(TrayCommand.openDataDir, '打开数据目录'),
         TrayMenuItem(TrayCommand.setPort, '修改端口…（当前 ${server.port}）'),
+        if (autostart.autoStartSupported)
+          TrayMenuItem(
+            TrayCommand.toggleAutoStart,
+            config.autoStart
+                ? '开机自启动：已开启（点击关闭）'
+                : '开机自启动：未开启（点击开启）',
+          ),
         TrayMenuItem.separator(),
         ..._rootMenuItems(config),
         TrayMenuItem(TrayCommand.addRoot, '添加共享目录…'),
@@ -252,6 +268,8 @@ Future<void> _handleTrayCommand(
       await _openUrl(store.file.parent.path);
     case TrayCommand.setPort:
       await _changePort(config, store, server);
+    case TrayCommand.toggleAutoStart:
+      await _toggleAutoStart(config, store);
     case TrayCommand.revokeAllDevices:
       await _revokeAllDevices(server);
     case TrayCommand.addRoot:
@@ -396,6 +414,30 @@ Future<void> _revokeAllDevices(pavl.PavlServer server) async {
     caption: 'PAVL 吊销已配对设备',
   );
 }
+
+/// 切换开机自启动：写/删当前用户注册表 Run 项，成功后再写入配置。
+Future<void> _toggleAutoStart(ServerConfig config, ConfigStore store) async {
+  final next = !config.autoStart;
+  final error = autostart.applyAutoStart(next);
+  if (error != null) {
+    await _showMessageAsync(
+      '${next ? '开启' : '关闭'}开机自启动失败：\n$error',
+      caption: 'PAVL 开机自启动',
+      isError: true,
+    );
+    return;
+  }
+  config.autoStart = next;
+  await store.save(config);
+  await _showMessageAsync(
+    next
+        ? '已开启开机自启动。\n\n下次登录 Windows 时会自动在后台启动服务端，'
+            '不弹窗口；地址与 PIN 与现在相同。\n\n可随时在托盘菜单里关闭。'
+        : '已关闭开机自启动。\n\n下次登录 Windows 时不会自动启动服务端。',
+    caption: 'PAVL 开机自启动',
+  );
+}
+
 
 /// 每个已共享目录一行「停止共享」。
 ///
@@ -802,6 +844,7 @@ String _describe(ServerConfig config, String configPath) {
   buffer.writeln('PIN : ${config.pin.isEmpty ? "(未设置)" : config.pin}');
   buffer.writeln('绑定: ${config.bindAddress}');
   buffer.writeln('发现: ${config.enableDiscovery ? "开" : "关"} @ ${config.discoveryPort}');
+  buffer.writeln('开机自启动: ${config.autoStart ? "开" : "关"}');
   buffer.writeln('根目录:');
   if (config.roots.isEmpty) {
     buffer.writeln('  (无)');

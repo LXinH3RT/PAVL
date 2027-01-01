@@ -141,22 +141,42 @@ class PavlSectionHeader extends StatelessWidget {
     this.title, {
     super.key,
     this.padding = const EdgeInsets.fromLTRB(4, 18, 4, 8),
+    this.infoText,
+    this.infoWarn = false,
   });
 
   final String title;
   final EdgeInsetsGeometry padding;
 
+  /// 隐藏的小节说明：非空时标题后显示 ⓘ / ⚠，点按弹出。
+  final String? infoText;
+  final bool infoWarn;
+
   @override
   Widget build(BuildContext context) {
+    final text = Text(
+      title,
+      style: PavlText.subheadline.copyWith(
+        color: PavlColors.textDim,
+        fontWeight: FontWeight.w400,
+      ),
+    );
     return Padding(
       padding: padding,
-      child: Text(
-        title,
-        style: PavlText.subheadline.copyWith(
-          color: PavlColors.textDim,
-          fontWeight: FontWeight.w400,
-        ),
-      ),
+      child: infoText == null
+          ? text
+          : Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Flexible(child: text),
+                const SizedBox(width: 2),
+                PavlInfoButton(
+                  title: title,
+                  message: infoText!,
+                  warn: infoWarn,
+                ),
+              ],
+            ),
     );
   }
 }
@@ -182,6 +202,78 @@ class PavlFootnote extends StatelessWidget {
       ),
     );
   }
+}
+
+/// 隐藏说明的图标按钮：带圆圈的 ？或 ！，点按弹出完整说明。
+///
+/// 界面上不再直接铺说明小字，把完整内容传给 [message] 即可。图标必须
+/// 是独立的常量 Icon 字面量，见 [_InfoGlyph] 的说明。
+class PavlInfoButton extends StatelessWidget {
+  const PavlInfoButton({
+    super.key,
+    required this.title,
+    required this.message,
+    this.warn = false,
+  });
+
+  /// 弹窗标题，通常填所在行或小节的标题。
+  final String title;
+
+  /// 被隐藏的完整说明。
+  final String message;
+
+  /// true 时用带圆圈的 ！（注意事项），否则用带圆圈的 ？（补充说明）。
+  final bool warn;
+
+  @override
+  Widget build(BuildContext context) {
+    return Tooltip(
+      message: message,
+      triggerMode: TooltipTriggerMode.tap,
+      child: InkWell(
+        onTap: () => showInfoDialog(context, title: title, message: message),
+        borderRadius: BorderRadius.circular(9),
+        child: Padding(
+          padding: const EdgeInsets.all(4),
+          child: SizedBox(
+            width: 30,
+            height: 22,
+            child: Center(child: _InfoGlyph(warn: warn)),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// 统一的说明弹窗：标题 + 正文 + 「好」。
+Future<void> showInfoDialog(
+  BuildContext context, {
+  required String title,
+  required String message,
+}) {
+  return showDialog<void>(
+    context: context,
+    builder: (context) => AlertDialog(
+      title: Text(title),
+      content: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 420),
+        child: Text(
+          message,
+          style: PavlText.callout.copyWith(
+            color: PavlColors.text,
+            height: 1.55,
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('好'),
+        ),
+      ],
+    ),
+  );
 }
 
 /// 开关行：左侧标题，右侧 Apple 风格开关。
@@ -227,23 +319,8 @@ class PavlSwitchRow extends StatelessWidget {
             ),
           ),
           if (infoText != null) ...[
-            const SizedBox(width: 6),
-            Tooltip(
-              message: infoText!,
-              triggerMode: TooltipTriggerMode.tap,
-              child: InkWell(
-                onTap: () => _showInfo(context),
-                borderRadius: BorderRadius.circular(9),
-                child: Padding(
-                  padding: const EdgeInsets.all(4),
-                  child: SizedBox(
-                    width: 30,
-                    height: 22,
-                    child: Center(child: _InfoGlyph(warn: infoWarn)),
-                  ),
-                ),
-              ),
-            ),
+            const SizedBox(width: 2),
+            PavlInfoButton(title: title, message: infoText!, warn: infoWarn),
           ],
           const SizedBox(width: 8),
           SizedBox(
@@ -266,27 +343,6 @@ class PavlSwitchRow extends StatelessWidget {
     );
   }
 
-  void _showInfo(BuildContext context) {
-    showDialog<void>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Text(title),
-        content: Text(
-          infoText!,
-          style: PavlText.callout.copyWith(
-            color: PavlColors.text,
-            height: 1.55,
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(),
-            child: const Text('好'),
-          ),
-        ],
-      ),
-    );
-  }
 }
 
 /// 行内的说明图标：带圆圈的 ？ 或带圆圈的 ！。

@@ -90,18 +90,24 @@ class _PairDialogState extends State<PairDialog> {
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
-      title: const Text('配对设备'),
+      title: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const Text('配对设备'),
+          const SizedBox(width: 2),
+          PavlInfoButton(
+            title: '配对设备',
+            message: '在 ${widget.serverName} 的托盘菜单里查看 PIN，然后输入到这里。'
+                '配对成功后，这台设备会出现在服务端的设备列表里，可单独吊销。',
+          ),
+        ],
+      ),
       content: SizedBox(
         width: 360,
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(
-              '在 ${widget.serverName} 的托盘菜单里查看 PIN，然后输入到这里。',
-              style: PavlText.callout.copyWith(color: PavlColors.textDim),
-            ),
-            const SizedBox(height: 20),
             TextField(
               controller: _controller,
               focusNode: _focusNode,
@@ -126,11 +132,6 @@ class _PairDialogState extends State<PairDialog> {
               keyboardType: TextInputType.number,
               inputFormatters: [FilteringTextInputFormatter.digitsOnly],
               onSubmitted: (_) => _submit(),
-            ),
-            const SizedBox(height: 8),
-            const Text(
-              '配对成功后，这台设备会出现在服务端的设备列表里，可单独吊销。',
-              style: TextStyle(fontSize: 11.5, color: PavlColors.textDim, height: 1.45),
             ),
           ],
         ),

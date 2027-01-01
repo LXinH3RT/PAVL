@@ -9,6 +9,7 @@ import 'package:flutter/material.dart';
 
 import '../../api/pavl_client.dart';
 import '../../app.dart';
+import 'apple_ui.dart';
 import 'control_bar.dart' show formatDuration;
 
 /// 继续观看提示框。
@@ -35,7 +36,19 @@ class ResumePromptDialog extends StatelessWidget {
     final position = Duration(seconds: record.position.round());
     final total = Duration(seconds: record.duration.round());
     return AlertDialog(
-      title: const Text('继续观看'),
+      title: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const Text('继续观看'),
+          const SizedBox(width: 2),
+          PavlInfoButton(
+            title: '继续观看',
+            message: crossDevice
+                ? '这是最近一次播放的位置，来自${record.deviceName.isEmpty ? '其他设备' : record.deviceName}。'
+                : '这是本机上次的播放位置。',
+          ),
+        ],
+      ),
       content: SizedBox(
         width: 420,
         child: Column(
@@ -84,13 +97,6 @@ class ResumePromptDialog extends StatelessWidget {
                   ),
                 ],
               ),
-            ),
-            const SizedBox(height: 10),
-            Text(
-              crossDevice
-                  ? '这是最近一次播放的位置，来自${record.deviceName.isEmpty ? '其他设备' : record.deviceName}。'
-                  : '这是本机上次的播放位置。',
-              style: PavlText.footnote.copyWith(color: PavlColors.textDim),
             ),
           ],
         ),
