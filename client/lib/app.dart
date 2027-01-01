@@ -282,7 +282,6 @@ ThemeData buildPavlTheme() {
         fontWeight: FontWeight.w400,
         color: PavlColors.text,
       ),
-      actionsPadding: const EdgeInsets.only(right: 12),
     ),
     iconButtonTheme: IconButtonThemeData(
       style: ButtonStyle(
@@ -396,42 +395,10 @@ ThemeData buildPavlTheme() {
       actionsPadding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
       insetPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
     ),
-    inputDecorationTheme: InputDecorationThemeData(
-      filled: true,
-      fillColor: PavlColors.fill,
-      isDense: true,
-      contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
-      hintStyle: const TextStyle(fontFamily: PavlFonts.ui, fontSize: 13, color: PavlColors.tertiary),
-      labelStyle: const TextStyle(fontFamily: PavlFonts.ui, fontSize: 12.5, color: PavlColors.textDim),
-      floatingLabelStyle: const TextStyle(fontFamily: PavlFonts.ui, fontSize: 12, color: PavlColors.textDim),
-      prefixIconColor: PavlColors.textDim,
-      suffixIconColor: PavlColors.textDim,
-      errorStyle: const TextStyle(fontFamily: PavlFonts.ui, fontSize: 11.5, color: PavlColors.danger),
-      border: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(PavlRadius.control),
-        borderSide: BorderSide.none,
-      ),
-      enabledBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(PavlRadius.control),
-        borderSide: const BorderSide(color: PavlColors.separator),
-      ),
-      focusedBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(PavlRadius.control),
-        borderSide: const BorderSide(color: PavlColors.accent, width: 1.6),
-      ),
-      disabledBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(PavlRadius.control),
-        borderSide: const BorderSide(color: PavlColors.separator),
-      ),
-      errorBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(PavlRadius.control),
-        borderSide: const BorderSide(color: PavlColors.danger),
-      ),
-      focusedErrorBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(PavlRadius.control),
-        borderSide: const BorderSide(color: PavlColors.danger, width: 1.6),
-      ),
-    ),
+    // 输入框统一样式不在 ThemeData 里配置：InputDecorationTheme 的构造
+    // 签名在 Flutter 3.27（Mac 构建机）与 3.33+（Windows 构建机）之间
+    // 不兼容（数据类拆分成 InputDecorationThemeData）。各输入框统一走
+    // apple_ui.dart 的 pavlInputDecoration()，两个版本渲染一致。
     switchTheme: SwitchThemeData(
       thumbColor: WidgetStateProperty.resolveWith(
         (states) => states.contains(WidgetState.disabled)

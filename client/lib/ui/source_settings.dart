@@ -79,9 +79,9 @@ class _SourcesSettingsPaneState extends State<SourcesSettingsPane> {
                   controller: _host,
                   enabled: !_busy,
                   style: PavlText.body.copyWith(fontSize: 13.5),
-                  decoration: const InputDecoration(
+                  decoration: pavlInputDecoration(
                     hintText: '192.168.1.10',
-                    prefixIcon: Icon(Icons.dns_outlined, size: 17),
+                    prefixIcon: const Icon(Icons.dns_outlined, size: 17),
                   ),
                   onSubmitted: (_) => _pinFocus.requestFocus(),
                 ),
@@ -93,7 +93,7 @@ class _SourcesSettingsPaneState extends State<SourcesSettingsPane> {
                   controller: _port,
                   enabled: !_busy,
                   style: PavlText.body.copyWith(fontSize: 13.5),
-                  decoration: const InputDecoration(hintText: '8765'),
+                  decoration: pavlInputDecoration(hintText: '8765'),
                   keyboardType: TextInputType.number,
                   inputFormatters: [FilteringTextInputFormatter.digitsOnly],
                 ),
@@ -108,7 +108,7 @@ class _SourcesSettingsPaneState extends State<SourcesSettingsPane> {
                   obscureText: true,
                   maxLength: 6,
                   style: PavlText.body.copyWith(fontSize: 13.5),
-                  decoration: const InputDecoration(
+                  decoration: pavlInputDecoration(
                     hintText: '六位数字',
                     counterText: '',
                   ),
@@ -173,7 +173,7 @@ class _SourcesSettingsPaneState extends State<SourcesSettingsPane> {
                   keyboardType: TextInputType.url,
                   textInputAction: TextInputAction.done,
                   style: PavlText.body.copyWith(fontSize: 13.5),
-                  decoration: InputDecoration(
+                  decoration: pavlInputDecoration(
                     hintText: 'https://example.com/live/stream.m3u8',
                     prefixIcon: const Icon(Icons.public, size: 17),
                     suffixIcon: IconButton(

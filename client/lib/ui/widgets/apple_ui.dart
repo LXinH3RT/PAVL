@@ -17,6 +17,52 @@ const double kPavlContentMaxWidth = 860;
 /// 页面左右留白。
 const EdgeInsets kPavlPagePadding = EdgeInsets.fromLTRB(20, 8, 20, 24);
 
+/// 统一的输入框装饰：圆角填充框 + 细描边。
+///
+/// 不放进 ThemeData.inputDecorationTheme：该主题的构造签名在 Flutter
+/// 3.27 与 3.33+ 之间不兼容（数据类拆分），全部输入框共用这里一份，
+/// 跨版本渲染一致。
+InputDecoration pavlInputDecoration({
+  String? hintText,
+  TextStyle? hintStyle,
+  Widget? prefixIcon,
+  BoxConstraints? prefixIconConstraints,
+  Widget? suffixIcon,
+  BoxConstraints? suffixIconConstraints,
+  String? errorText,
+  int? errorMaxLines,
+  String? counterText,
+}) {
+  OutlineInputBorder border(Color color, [double width = 1]) => OutlineInputBorder(
+        borderRadius: BorderRadius.circular(PavlRadius.control),
+        borderSide: BorderSide(color: color, width: width),
+      );
+  return InputDecoration(
+    isDense: true,
+    filled: true,
+    fillColor: PavlColors.fill,
+    contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
+    hintText: hintText,
+    hintStyle: hintStyle ?? PavlText.callout.copyWith(color: PavlColors.tertiary),
+    prefixIcon: prefixIcon,
+    prefixIconConstraints: prefixIconConstraints,
+    prefixIconColor: PavlColors.textDim,
+    suffixIcon: suffixIcon,
+    suffixIconConstraints: suffixIconConstraints,
+    suffixIconColor: PavlColors.textDim,
+    errorText: errorText,
+    errorMaxLines: errorMaxLines,
+    errorStyle: PavlText.footnote.copyWith(color: PavlColors.danger),
+    counterText: counterText,
+    border: border(Colors.transparent, 0),
+    enabledBorder: border(PavlColors.separator),
+    focusedBorder: border(PavlColors.accent, 1.6),
+    disabledBorder: border(PavlColors.separator),
+    errorBorder: border(PavlColors.danger),
+    focusedErrorBorder: border(PavlColors.danger, 1.6),
+  );
+}
+
 /// 圆角卡片：统一底色、描边与裁剪。
 class PavlCard extends StatelessWidget {
   const PavlCard({

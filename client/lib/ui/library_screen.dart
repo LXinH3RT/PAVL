@@ -238,13 +238,11 @@ class _LibraryScreenState extends State<LibraryScreen> {
             controller: _searchController,
             onChanged: _onSearchChanged,
             style: PavlText.body.copyWith(fontSize: 13.5),
-            decoration: InputDecoration(
-              isDense: true,
-              hintText: '按标题或路径搜索',
-              hintStyle: PavlText.callout.copyWith(color: PavlColors.tertiary),
-              prefixIcon: const Icon(Icons.search, size: 18),
-              prefixIconConstraints:
-                  const BoxConstraints(minWidth: 38, minHeight: 34),
+              decoration: pavlInputDecoration(
+                hintText: '按标题或路径搜索',
+                prefixIcon: const Icon(Icons.search, size: 18),
+                prefixIconConstraints:
+                    const BoxConstraints(minWidth: 38, minHeight: 34),
               suffixIcon: _keyword.isEmpty
                   ? null
                   : IconButton(
@@ -255,9 +253,6 @@ class _LibraryScreenState extends State<LibraryScreen> {
                         _onSearchChanged('');
                       },
                     ),
-              filled: true,
-              fillColor: PavlColors.fill,
-              contentPadding: const EdgeInsets.symmetric(vertical: 10),
             ),
           ),
         ),

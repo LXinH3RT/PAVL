@@ -9,6 +9,7 @@ import 'package:flutter/services.dart';
 import '../api/pavl_client.dart';
 import '../app.dart';
 import '../util/platform_support.dart';
+import 'widgets/apple_ui.dart';
 
 /// 配对对话框。
 class PairDialog extends StatefulWidget {
@@ -112,7 +113,7 @@ class _PairDialogState extends State<PairDialog> {
                 letterSpacing: 12,
                 fontWeight: FontWeight.w400,
               ),
-              decoration: InputDecoration(
+              decoration: pavlInputDecoration(
                 counterText: '',
                 hintText: '••••••',
                 hintStyle: TextStyle(

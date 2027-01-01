@@ -10,6 +10,7 @@ import '../app.dart';
 import '../player/stream_ca.dart';
 import '../player/stream_url.dart';
 import '../store/app_store.dart';
+import 'widgets/apple_ui.dart';
 import 'player_screen.dart';
 
 /// 校验通过后交给播放页的网络流地址。
@@ -150,11 +151,10 @@ class _StreamUrlDialogState extends State<StreamUrlDialog> {
                 if (_error != null) setState(() => _error = null);
               },
               style: PavlText.body.copyWith(fontSize: 13.5),
-              decoration: InputDecoration(
+              decoration: pavlInputDecoration(
                 hintText: 'https://example.com/live/stream.m3u8',
                 errorText: _error,
                 errorMaxLines: 3,
-                isDense: true,
                 prefixIcon: const Icon(Icons.public, size: 18),
                 suffixIcon: IconButton(
                   tooltip: '粘贴',
