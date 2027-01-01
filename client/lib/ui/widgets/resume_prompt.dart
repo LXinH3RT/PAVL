@@ -35,8 +35,7 @@ class ResumePromptDialog extends StatelessWidget {
     final position = Duration(seconds: record.position.round());
     final total = Duration(seconds: record.duration.round());
     return AlertDialog(
-      backgroundColor: PavlColors.surface,
-      title: const Text('继续观看', style: TextStyle(fontSize: 18)),
+      title: const Text('继续观看'),
       content: SizedBox(
         width: 420,
         child: Column(
@@ -53,8 +52,8 @@ class ResumePromptDialog extends StatelessWidget {
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
               decoration: BoxDecoration(
-                color: PavlColors.surfaceHigh,
-                borderRadius: BorderRadius.circular(8),
+                color: PavlColors.fill,
+                borderRadius: BorderRadius.circular(12),
               ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -66,17 +65,20 @@ class ResumePromptDialog extends StatelessWidget {
                       const SizedBox(width: 8),
                       Text(
                         '上次看到 ${formatDuration(position)} / ${formatDuration(total)}',
-                        style: const TextStyle(fontSize: 14),
+                        style: PavlText.body.copyWith(
+                          fontSize: 13.5,
+                          fontWeight: FontWeight.w400,
+                        ),
                       ),
                     ],
                   ),
                   const SizedBox(height: 6),
                   ClipRRect(
-                    borderRadius: BorderRadius.circular(2),
+                    borderRadius: BorderRadius.circular(3),
                     child: LinearProgressIndicator(
                       value: record.ratio,
                       minHeight: 4,
-                      backgroundColor: Colors.white12,
+                      backgroundColor: PavlColors.fill,
                       valueColor: const AlwaysStoppedAnimation(PavlColors.accent),
                     ),
                   ),
@@ -88,7 +90,7 @@ class ResumePromptDialog extends StatelessWidget {
               crossDevice
                   ? '这是最近一次播放的位置，来自${record.deviceName.isEmpty ? '其他设备' : record.deviceName}。'
                   : '这是本机上次的播放位置。',
-              style: const TextStyle(fontSize: 12, color: PavlColors.textDim),
+              style: PavlText.footnote.copyWith(color: PavlColors.textDim),
             ),
           ],
         ),

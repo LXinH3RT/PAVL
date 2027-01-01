@@ -24,6 +24,7 @@ import '../player/hdr_native_surface.dart';
 import '../player/playback_controller.dart';
 import '../store/app_store.dart';
 import '../util/app_log.dart';
+import 'widgets/apple_ui.dart';
 import 'widgets/control_bar.dart';
 import 'widgets/resume_prompt.dart';
 import 'widgets/track_menu.dart';
@@ -566,41 +567,78 @@ class _PlayerScreenState extends State<PlayerScreen> {
 
   Widget _errorView() {
     return Center(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          const Icon(Icons.error_outline, size: 44, color: PavlColors.danger),
-          const SizedBox(height: 14),
-          ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 520),
-            child: Text(
-              _error!,
-              textAlign: TextAlign.center,
-              style: const TextStyle(color: PavlColors.textDim, fontSize: 13),
-            ),
-          ),
-          const SizedBox(height: 8),
-          Text(
-            '日志：${logFile().path}',
-            textAlign: TextAlign.center,
-            style: const TextStyle(color: PavlColors.textDim, fontSize: 11),
-          ),
-          const SizedBox(height: 20),
-          Row(
+      child: Padding(
+        padding: const EdgeInsets.all(32),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 480),
+          child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              OutlinedButton(
-                onPressed: _copyLogPath,
-                child: const Text('复制日志路径'),
+              Container(
+                width: 64,
+                height: 64,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: Colors.white.withValues(alpha: 0.08),
+                  borderRadius: BorderRadius.circular(18),
+                ),
+                child: const Icon(
+                  Icons.error_outline,
+                  size: 28,
+                  color: PavlColors.danger,
+                ),
               ),
-              const SizedBox(width: 12),
-              OutlinedButton(
-                onPressed: _exit,
-                child: const Text('返回'),
+              const SizedBox(height: 16),
+              const Text(
+                '无法播放',
+                style: TextStyle(
+                  fontSize: 17,
+                  fontWeight: FontWeight.w400,
+                  color: Colors.white,
+                ),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                _error!,
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  color: Colors.white.withValues(alpha: 0.68),
+                  fontSize: 13,
+                  height: 1.5,
+                ),
+              ),
+              const SizedBox(height: 10),
+              Text(
+                '日志：${logFile().path}',
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  color: Colors.white.withValues(alpha: 0.42),
+                  fontSize: 11,
+                ),
+              ),
+              const SizedBox(height: 20),
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  OutlinedButton(
+                    onPressed: _copyLogPath,
+                    style: OutlinedButton.styleFrom(
+                      backgroundColor: Colors.white.withValues(alpha: 0.10),
+                      foregroundColor: Colors.white,
+                      overlayColor: Colors.white.withValues(alpha: 0.08),
+                    ),
+                    child: const Text('复制日志路径'),
+                  ),
+                  const SizedBox(width: 10),
+                  FilledButton(
+                    onPressed: _exit,
+                    child: const Text('返回'),
+                  ),
+                ],
               ),
             ],
           ),
-        ],
+        ),
       ),
     );
   }
@@ -658,12 +696,12 @@ class _PlayerScreenState extends State<PlayerScreen> {
       padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
       child: Row(
         children: [
-          IconButton(
-            onPressed: _exit,
-            icon: const Icon(Icons.arrow_back, color: Colors.white),
+          PavlGlassIconButton(
             tooltip: '返回列表',
+            onPressed: _exit,
+            icon: Icons.arrow_back,
           ),
-          const SizedBox(width: 8),
+          const SizedBox(width: 12),
           Expanded(
             child: Text(
               _detail?.title.isNotEmpty == true
@@ -674,9 +712,10 @@ class _PlayerScreenState extends State<PlayerScreen> {
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: const TextStyle(
-                fontSize: 16,
+                fontSize: 15,
                 color: Colors.white,
-                fontWeight: FontWeight.w500,
+                fontWeight: FontWeight.w400,
+                letterSpacing: 0.1,
               ),
             ),
           ),

@@ -39,18 +39,19 @@ Which formats play is a property of the client, not of the server.
 |-|-|
 | **Discovery** | UDP broadcast discovery on the LAN; remembers the last address and connects directly first; manual IP entry as a fallback |
 | **Pairing** | One-time 6-digit PIN, exchanged for a 32-byte token; later connections are automatic. Paired devices can be reviewed and revoked from the server |
+| **Home** | Opens on one flat list of the folders and videos shared by every source, with no grouping and no source headers. The order is: folders then videos from online servers (servers by last opened), then stream connections by last opened (no online state shown), then each offline server's last cached listing, dimmed and marked with its source and “Offline”, where tapping an entry tries to reconnect |
 | **Browsing** | Drill down folder by folder with item counts and file sizes; breadcrumbs jump back to any level; folders with no media are hidden |
 | **Sorting** | Sorted on the server: folders first, numbers by value (`Episode 2` before `Episode 10`), letters case-insensitive, Chinese characters by pinyin. Size and modified time are also available |
 | **Library** | Grouped by folder: a folder row shows up to two levels of directory names plus its episode count, and expands in place; a folder holding one video shows that video directly. Ordered by name, searchable by keyword, paged as you scroll, with recently played on top (items watched to 90% are left out) |
 | **Scraping** | Optional. When on, the server looks titles up on Douban, IMDb and Bilibili for a poster, year, rating and synopsis, and the library's folder rows show the poster; a show is fetched once and its episodes share the result |
 | **Playback** | Play-pause, ±10 s, scrubbing, 0.5x–2.0x speed, volume, fullscreen; previous / next buttons when the folder holds several videos, and the next one starts automatically when a video ends (the last one returns to the list); the display is kept awake while playing and released on pause or exit |
 | **HDR** | On Windows: HDR10, HLG and Dolby Vision (Profile 5 and 8.1 verified); when Windows HDR is enabled for the display, the picture goes straight to an HDR10 native D3D11 swapchain (bypassing Flutter's 8-bit texture), otherwise it is tone-mapped to SDR with bt.2390, perceptual gamut mapping and BT.709 / sRGB / 203 nit. SDR sources are left as they were. The bundled macOS core is older and only recognizes HDR10 / HLG; see Known limitations |
-| **Network streams** | The link button on Home, Browse and Library pastes an internet stream URL and plays it directly (HTTP(S) HLS / DASH / FLV / MP4 / MKV / WebM, plus RTMP(S) and RTSP(S)). It bypasses the PAVL server, needs no pairing and is not written to library progress; HTTPS verifies against the bundled CA roots. Verified on both Windows and macOS |
+| **Network streams** | Add a stream URL under Settings → Sources and it is listed on Home; the link buttons on Browse and Library still paste a one-off address to play directly (HTTP(S) HLS / DASH / FLV / MP4 / MKV / WebM, plus RTMP(S) and RTSP(S)). It bypasses the PAVL server, needs no pairing and is not written to library progress; HTTPS verifies against the bundled CA roots. Verified on both Windows and macOS |
 | **Track selection** | Audio and subtitle tracks listed separately; the choice is remembered per file and restored on reopen. When a track id changes (another episode, a remux, a re-encode) it falls back to the same language or title |
 | **Subtitles** | Embedded tracks plus sidecar files in the same folder, matched by base name and episode number first and by similarity as a fallback; ASS styling renders as authored |
 | **Progress** | Two modes: this device only, or synced across devices so you can continue on another machine; the list shows progress and percentage |
 | **Resume** | Reopening a file offers the previous position: start over or continue; from 90% on a file counts as watched, so no prompt and no entry in recently played |
-| **Settings** | A dedicated page with two sections down the left: playback, about. The rail moves to the top when the window narrows; the scraping switches sit in the lower half of Playback |
+| **Settings** | A dedicated page with three sections down the left: playback, sources, about. The rail moves to the top when the window narrows; servers and stream connections are added and removed directly in Sources, and the scraping switches sit in the lower half of Playback |
 | **Portable** | Both the server and the Windows client keep data, logs and temporary files in a `PAVL-data/` folder next to the executable, so copying the folder is enough. If the server ends up in a read-only location it falls back to `%APPDATA%\PAVL` |
 | **Tray** | The server lives in the notification area; right-click to add or change shared folders, stop sharing one of them, and to read the address and PIN. Changes take effect immediately without a restart |
 | **Updates** | The client version row in Settings → About and the version entry in the server tray menu can both be clicked to check the latest GitHub release; the download is applied in place and a restart picks it up, keeping pairing, progress and the library index |
@@ -304,7 +305,7 @@ PAVL/
 │  ├─ lib/core/                Update checking, download and in-place replacement
 │  ├─ lib/store/               Local settings and data directory
 │  ├─ lib/player/              Playback controller wrapper
-│  ├─ lib/ui/                  Connect, browse, player, settings, pairing
+│  ├─ lib/ui/                  Home, browse, player, settings (including sources), pairing
 │  ├─ lib/util/                Logging, natural ordering, platform differences
 │  ├─ assets/LICENSE.txt       Full license text, bundled so Settings → About → License can show it
 │  ├─ assets/fonts/            UI font and its license
@@ -339,7 +340,7 @@ need the extra step.
 python scripts/setup_media_kit_deps.py    # pre-fetch libmpv and ANGLE
 cd client
 flutter pub get
-flutter build windows --release --dart-define=PAVL_VERSION=0.2.7
+flutter build windows --release --dart-define=PAVL_VERSION=0.2.8
 ```
 
 `setup_media_kit_deps.py` downloads the libmpv and ANGLE prebuilt packages PAVL uses into the
@@ -359,7 +360,7 @@ the flag does not break the build; the page just falls back to the default value
 ```
 cd client
 flutter pub get
-flutter build macos --release --dart-define=PAVL_VERSION=0.2.7
+flutter build macos --release --dart-define=PAVL_VERSION=0.2.8
 ```
 
 On macOS the libmpv frameworks are fetched from kuraku-libmpv during `pod install` by the modified

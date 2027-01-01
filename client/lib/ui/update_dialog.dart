@@ -167,8 +167,6 @@ class _UpdateDialogState extends State<_UpdateDialog> {
   Widget build(BuildContext context) {
     final media = MediaQuery.of(context).size;
     return Dialog(
-      backgroundColor: PavlColors.surface,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
       child: ConstrainedBox(
         constraints: BoxConstraints(maxWidth: 620, maxHeight: media.height * 0.82),
         child: Column(
@@ -191,21 +189,20 @@ class _UpdateDialogState extends State<_UpdateDialog> {
                       const Text(
                         "更新内容",
                         style: TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w600,
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w400,
                           color: PavlColors.textDim,
-                          letterSpacing: 1.0,
                         ),
                       ),
                       const SizedBox(height: 6),
                       ConstrainedBox(
                         constraints: const BoxConstraints(maxHeight: 180),
                         child: Container(
-                          padding: const EdgeInsets.all(10),
+                          padding: const EdgeInsets.all(12),
                           decoration: BoxDecoration(
-                            color: PavlColors.surfaceHigh,
-                            borderRadius: BorderRadius.circular(8),
-                            border: Border.all(color: PavlColors.border),
+                            color: PavlColors.fill,
+                            borderRadius: BorderRadius.circular(12),
+                            border: Border.all(color: PavlColors.separator),
                           ),
                           child: SingleChildScrollView(
                             child: SelectableText(
@@ -230,13 +227,13 @@ class _UpdateDialogState extends State<_UpdateDialog> {
 
   Widget _header() {
     return Padding(
-      padding: const EdgeInsets.fromLTRB(20, 16, 8, 8),
+      padding: const EdgeInsets.fromLTRB(20, 16, 8, 10),
       child: Row(
         children: [
           const Expanded(
             child: Text(
               "检查更新",
-              style: TextStyle(fontSize: 17, fontWeight: FontWeight.w600),
+              style: PavlText.title2,
             ),
           ),
           IconButton(
@@ -280,7 +277,7 @@ class _UpdateDialogState extends State<_UpdateDialog> {
             width: 76,
             child: Text(
               label,
-              style: const TextStyle(fontSize: 12.5, color: PavlColors.textDim),
+              style: PavlText.callout.copyWith(color: PavlColors.textDim),
             ),
           ),
           const SizedBox(width: 10),

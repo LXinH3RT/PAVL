@@ -12,6 +12,7 @@ import 'package:flutter/material.dart';
 
 import '../../app.dart';
 import '../../player/playback_controller.dart';
+import 'apple_ui.dart';
 
 /// 播放控制条上的快捷键提示。
 ///
@@ -81,14 +82,22 @@ class _ControlBarState extends State<ControlBar> {
                 final duration = durationSnapshot.data ?? Duration.zero;
                 final position = _dragging ?? controller.position;
                 return Padding(
-                  padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      _progressRow(position, duration),
-                      const SizedBox(height: 6),
-                      _buttonRow(playing),
-                    ],
+                  padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
+                  child: Center(
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 1040),
+                      child: PavlGlass(
+                        padding: const EdgeInsets.fromLTRB(18, 12, 18, 10),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            _progressRow(position, duration),
+                            const SizedBox(height: 2),
+                            _buttonRow(playing),
+                          ],
+                        ),
+                      ),
+                    ),
                   ),
                 );
               },
@@ -108,8 +117,8 @@ class _ControlBarState extends State<ControlBar> {
         Text(
           formatDuration(position),
           style: const TextStyle(
-            fontSize: 12,
-            color: Colors.white70,
+            fontSize: 11.5,
+            color: Colors.white60,
             fontFeatures: [FontFeature.tabularFigures()],
           ),
         ),
@@ -117,12 +126,13 @@ class _ControlBarState extends State<ControlBar> {
         Expanded(
           child: SliderTheme(
             data: SliderTheme.of(context).copyWith(
-              trackHeight: 3,
-              thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 6),
+              trackHeight: 4,
+              thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 6.5),
               overlayShape: const RoundSliderOverlayShape(overlayRadius: 14),
               activeTrackColor: PavlColors.accent,
               inactiveTrackColor: Colors.white24,
-              thumbColor: PavlColors.accent,
+              thumbColor: Colors.white,
+              overlayColor: PavlColors.accent.withValues(alpha: 0.18),
             ),
             child: Slider(
               min: 0,
@@ -151,8 +161,8 @@ class _ControlBarState extends State<ControlBar> {
         Text(
           formatDuration(duration),
           style: const TextStyle(
-            fontSize: 12,
-            color: Colors.white70,
+            fontSize: 11.5,
+            color: Colors.white60,
             fontFeatures: [FontFeature.tabularFigures()],
           ),
         ),
@@ -174,6 +184,7 @@ class _ControlBarState extends State<ControlBar> {
         _iconButton(
           icon: playing ? Icons.pause_rounded : Icons.play_arrow_rounded,
           size: 30,
+          highlight: true,
           tooltip: playing ? '暂停（空格）' : '播放（空格）',
           onPressed: () => unawaited(widget.controller.togglePlay()),
         ),
@@ -250,15 +261,15 @@ class _ControlBarState extends State<ControlBar> {
           child: Container(
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
             decoration: BoxDecoration(
-              color: Colors.white10,
-              borderRadius: BorderRadius.circular(6),
+              color: Colors.white.withValues(alpha: 0.10),
+              borderRadius: BorderRadius.circular(8),
             ),
             child: Text(
               '${rate.toStringAsFixed(rate == rate.roundToDouble() ? 1 : 2)}x',
               style: const TextStyle(
                 fontSize: 12,
                 color: Colors.white,
-                fontWeight: FontWeight.w500,
+                fontWeight: FontWeight.w400,
               ),
             ),
           ),
@@ -325,13 +336,27 @@ class _ControlBarState extends State<ControlBar> {
     required String tooltip,
     required VoidCallback? onPressed,
     double size = 24,
+    bool highlight = false,
   }) {
+    final style = IconButton.styleFrom(
+      foregroundColor: Colors.white,
+      disabledForegroundColor: Colors.white24,
+      iconSize: size,
+      minimumSize: Size(highlight ? 40 : 36, highlight ? 40 : 36),
+      padding: EdgeInsets.all(highlight ? 8 : 6),
+      shape: highlight
+          ? const CircleBorder()
+          : RoundedRectangleBorder(borderRadius: BorderRadius.circular(9)),
+      backgroundColor:
+          highlight ? Colors.white.withValues(alpha: 0.12) : Colors.transparent,
+      overlayColor: Colors.white.withValues(alpha: 0.14),
+    );
     return IconButton(
       tooltip: tooltip,
       iconSize: size,
       // 不可用时（第一个的上一个、最后一个的下一个）置灰，仍保留占位。
-      color: onPressed == null ? Colors.white24 : Colors.white,
       onPressed: onPressed,
+      style: style,
       icon: Icon(icon),
     );
   }

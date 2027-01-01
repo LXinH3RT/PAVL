@@ -1,8 +1,8 @@
 /// 设置页。
 ///
-/// 只留两类：播放行为与关于。音轨字幕的记忆开关在「播放」里，设备信息、
-/// 服务器信息、许可与排查入口都在「关于」里，一屏能看到底。以前拆成五类，
-/// 每类只有两三行，翻页的成本比找东西的成本还高。
+/// 只留三类：播放行为、播放源与关于。音轨字幕的记忆开关在「播放」里，
+/// 服务器与播放连接的添加、删除在「播放源」里，设备信息、服务器信息、
+/// 许可与排查入口都在「关于」里。
 ///
 /// 窗口窄到放不下侧栏时目录改到顶部横排，条目一个不少。桌面端现在的分辨率
 /// 基本都用不到窄屏，但布局按宽度判断而不是按平台判断，将来上移动端时不用
@@ -20,7 +20,9 @@ import '../store/app_store.dart';
 import '../util/app_log.dart';
 import '../util/build_info.dart';
 import '../util/platform_support.dart';
+import 'source_settings.dart';
 import 'update_dialog.dart';
+import 'widgets/apple_ui.dart';
 
 /// 随包分发的许可证文件。
 ///
@@ -33,12 +35,14 @@ const String licenseAssetPath = 'assets/LICENSE.txt';
 ///
 /// 顺序按「多久动一次」排：播放行为最常调，关于基本只看一眼。
 enum SettingsTab {
-  playback('播放'),
-  about('关于');
+  playback('播放', Icons.play_circle_outline),
+  sources('播放源', Icons.dns_outlined),
+  about('关于', Icons.info_outline);
 
-  const SettingsTab(this.label);
+  const SettingsTab(this.label, this.icon);
 
   final String label;
+  final IconData icon;
 
   /// 目录项自己的定位键。
   ///
@@ -224,12 +228,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('设置'),
-        backgroundColor: PavlColors.background,
-        surfaceTintColor: Colors.transparent,
-        elevation: 0,
-      ),
+      appBar: AppBar(title: const Text('设置')),
       body: LayoutBuilder(
         builder: (context, box) {
           final body = _pane(context);
@@ -237,8 +236,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
           if (box.maxWidth < 720) {
             return Column(
               children: [
-                _TabStrip(current: _tab, onSelect: _select),
-                const Divider(height: 1),
+                Container(
+                  color: PavlColors.sidebar,
+                  child: _TabStrip(current: _tab, onSelect: _select),
+                ),
+                const Divider(height: 0.6),
                 Expanded(child: body),
               ],
             );
@@ -246,11 +248,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
           return Row(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              SizedBox(
-                width: 220,
+              Container(
+                width: 230,
+                color: PavlColors.sidebar,
                 child: _TabRail(current: _tab, onSelect: _select),
               ),
-              const VerticalDivider(width: 1),
+              const VerticalDivider(width: 0.6, thickness: 0.6),
               Expanded(child: body),
             ],
           );
@@ -265,8 +268,24 @@ class _SettingsScreenState extends State<SettingsScreen> {
       // 换分类等于换一页，滚动位置跟着归零。
       key: ValueKey('settings-pane-${_tab.name}'),
       controller: _scroll,
-      padding: const EdgeInsets.only(top: 8, bottom: 32),
-      children: _rowsFor(_tab),
+      padding: const EdgeInsets.fromLTRB(24, 16, 24, 36),
+      children: [
+        Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 680),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(4, 0, 4, 2),
+                  child: Text(_tab.label, style: PavlText.title1),
+                ),
+                ..._rowsFor(_tab),
+              ],
+            ),
+          ),
+        ),
+      ],
     );
   }
 
@@ -275,150 +294,167 @@ class _SettingsScreenState extends State<SettingsScreen> {
     switch (tab) {
       case SettingsTab.playback:
         return [
-          SwitchListTile(
-            value: widget.store.crossDeviceProgress,
-            title: const Text('跨设备同步进度'),
-            subtitle: const Text(
-              '关闭时只看本机自己的记录；打开后使用服务端保存的最近一次位置，'
-              '任何设备播过都会在这里继续。',
-            ),
-            onChanged: (value) => _persist(
-              () => widget.store.crossDeviceProgress = value,
-            ),
+          const PavlSectionHeader(
+            '播放行为',
+            padding: EdgeInsets.fromLTRB(4, 14, 4, 8),
           ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
-            child: Text(
-              widget.store.crossDeviceProgress
-                  ? '当前：打开视频时提示最近一次播放位置（可能来自别的设备）。'
-                  : '当前：打开视频时只提示这台设备自己的上次位置。',
-              style: const TextStyle(
-                fontSize: 12.5,
-                color: PavlColors.textDim,
-                height: 1.5,
+          PavlGroup(
+            children: [
+              PavlSwitchRow(
+                title: '跨设备同步进度',
+                subtitle: '关闭时只看本机自己的记录；打开后使用服务端保存的最近一次位置，'
+                    '任何设备播过都会在这里继续。',
+                value: widget.store.crossDeviceProgress,
+                onChanged: (value) => _persist(
+                  () => widget.store.crossDeviceProgress = value,
+                ),
               ),
-            ),
+              PavlSwitchRow(
+                title: '音轨与字幕记忆',
+                subtitle: '关掉后不再记录选择，也不会自动切换。已经记下的内容仍保留，'
+                    '重新打开开关就恢复生效。',
+                value: widget.store.rememberTracks,
+                onChanged: (value) => _persist(
+                  () => widget.store.rememberTracks = value,
+                ),
+              ),
+              PavlSwitchRow(
+                key: const ValueKey('audio-balance-switch'),
+                title: '音量平衡',
+                subtitle: '自动压低过响的音效与配乐、抬高低音量片段，减少不同影片或场景之间'
+                    '的音量突变。会缩小声音的动态范围；想保留原始动态时可以关掉，'
+                    '音量滑块仍可照常调整。',
+                value: widget.store.audioBalance,
+                onChanged: (value) => _persist(
+                  () => widget.store.audioBalance = value,
+                ),
+              ),
+            ],
           ),
-          SwitchListTile(
-            value: widget.store.rememberTracks,
-            title: const Text('音轨与字幕记忆'),
-            subtitle: const Text(
-              '关掉后不再记录选择，也不会自动切换。已经记下的内容仍保留，'
-              '重新打开开关就恢复生效。',
-            ),
-            onChanged: (value) => _persist(
-              () => widget.store.rememberTracks = value,
-            ),
+          PavlFootnote(
+            widget.store.crossDeviceProgress
+                ? '当前：打开视频时提示最近一次播放位置（可能来自别的设备）。'
+                : '当前：打开视频时只提示这台设备自己的上次位置。',
           ),
-          SwitchListTile(
-            key: const ValueKey('audio-balance-switch'),
-            value: widget.store.audioBalance,
-            title: const Text('音量平衡'),
-            subtitle: const Text(
-              '自动压低过响的音效与配乐、抬高低音量片段，减少不同影片或场景之间'
-              '的音量突变。会缩小声音的动态范围；想保留原始动态时可以关掉，'
-              '音量滑块仍可照常调整。',
-            ),
-            onChanged: (value) => _persist(
-              () => widget.store.audioBalance = value,
-            ),
-          ),
+          const PavlSectionHeader('存储'),
           // 存储位置只做告知，不提供切换：跟着哪一边由服务端形态决定。
-          ListTile(
-            title: const Text('配置存储位置'),
-            subtitle: Text(_storageHint),
+          PavlGroup(
+            dividerIndent: 16,
+            children: [_KvTile(label: '配置存储位置', value: _storageHint)],
           ),
-          const Divider(height: 24),
-          const _SectionTitle('片库'),
-          SwitchListTile(
-            value: widget.store.useScrape,
-            title: const Text('显示刮削信息'),
-            subtitle: const Text(
-              '打开后片库里的文件夹行会显示海报、年份、评分与类型。'
-              '刮削本身在服务端做，关掉只是这台设备不再显示。',
-            ),
-            onChanged: (value) => _persist(
-              () => widget.store.useScrape = value,
-            ),
+          const PavlSectionHeader('片库'),
+          PavlGroup(
+            children: [
+              PavlSwitchRow(
+                title: '显示刮削信息',
+                subtitle: '打开后片库里的文件夹行会显示海报、年份、评分与类型。'
+                    '刮削本身在服务端做，关掉只是这台设备不再显示。',
+                value: widget.store.useScrape,
+                onChanged: (value) => _persist(
+                  () => widget.store.useScrape = value,
+                ),
+              ),
+              ..._scrapeRows(),
+            ],
           ),
-          ..._scrapeRows(),
         ];
+
+      case SettingsTab.sources:
+        return [SourcesSettingsPane(store: widget.store)];
 
       case SettingsTab.about:
         return [
-          const _SectionTitle('应用'),
-          _KvTile(
-            label: '客户端版本',
-            value: appVersion,
-            hint: '点击检查本地更新',
-            onTap: () => showUpdateDialog(context),
+          const PavlSectionHeader(
+            '应用',
+            padding: EdgeInsets.fromLTRB(4, 14, 4, 8),
           ),
-          _KvTile(
-            label: '服务端版本',
-            value: _serverVersionText,
-            hint: connection == null ? null : '服务端更新在它自己的托盘菜单里',
-          ),
-          ListTile(
-            title: const Text('许可'),
-            subtitle: const Text('PAVL 与第三方组件的许可条款'),
-            trailing: const Icon(Icons.chevron_right, size: 20),
-            onTap: _showLicense,
-          ),
-          const Divider(height: 24),
-          const _SectionTitle('本机'),
-          _KvTile(label: '设备名', value: widget.store.deviceName),
-          _KvTile(label: '设备 ID', value: widget.store.deviceId),
-          _KvTile(label: '数据目录', value: appDataDir().path),
-          _KvTile(label: '平台', value: platformLabel),
-          const Divider(height: 24),
-          const _SectionTitle('服务器'),
-          if (connection == null)
-            const _KvTile(label: '状态', value: '未连接')
-          else ...[
-            _KvTile(label: '名称', value: connection.name),
-            _KvTile(
-              label: '地址',
-              value: '${connection.host}:${connection.port}',
-            ),
-            _KvTile(label: '状态', value: connection.paired ? '已配对' : '未配对'),
-            _KvTile(label: '存储形态', value: _storageLabel),
-          ],
-          const Divider(height: 24),
-          const _SectionTitle('排查'),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
-            child: const Text(
-              '播放出问题时，日志里会记下失败原因。点下面的按钮复制路径，'
-              '把 client.log 发过来即可定位。',
-              style: TextStyle(
-                fontSize: 12.5,
-                color: PavlColors.textDim,
-                height: 1.6,
+          PavlGroup(
+            dividerIndent: 16,
+            children: [
+              _KvTile(
+                label: '客户端版本',
+                value: appVersion,
+                hint: '点击检查本地更新',
+                onTap: () => showUpdateDialog(context),
               ),
-            ),
+              _KvTile(
+                label: '服务端版本',
+                value: _serverVersionText,
+                hint: connection == null ? null : '服务端更新在它自己的托盘菜单里',
+              ),
+              _LinkTile(
+                title: '许可',
+                subtitle: 'PAVL 与第三方组件的许可条款',
+                onTap: _showLicense,
+              ),
+            ],
           ),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 20),
-            child: Row(
-              children: [
-                OutlinedButton(
-                  onPressed: _copyLogPath,
-                  child: const Text('复制日志路径'),
+          const PavlSectionHeader('本机'),
+          PavlGroup(
+            dividerIndent: 16,
+            children: [
+              _KvTile(label: '设备名', value: widget.store.deviceName),
+              _KvTile(label: '设备 ID', value: widget.store.deviceId),
+              _KvTile(label: '数据目录', value: appDataDir().path),
+              _KvTile(label: '平台', value: platformLabel),
+            ],
+          ),
+          const PavlSectionHeader('服务器'),
+          PavlGroup(
+            dividerIndent: 16,
+            children: [
+              if (connection == null)
+                const _KvTile(label: '状态', value: '未连接')
+              else ...[
+                _KvTile(label: '名称', value: connection.name),
+                _KvTile(
+                  label: '地址',
+                  value: '${connection.host}:${connection.port}',
                 ),
-                const SizedBox(width: 10),
-                OutlinedButton(
-                  onPressed: _openLogFolder,
-                  child: const Text('打开日志目录'),
+                _KvTile(
+                  label: '状态',
+                  value: connection.paired ? '已配对' : '未配对',
+                ),
+                _KvTile(label: '存储形态', value: _storageLabel),
+              ],
+            ],
+          ),
+          const PavlSectionHeader('排查'),
+          PavlCard(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  '播放出问题时，日志里会记下失败原因。点下面的按钮复制路径，'
+                  '把 client.log 发过来即可定位。',
+                  style: PavlText.footnote.copyWith(
+                    color: PavlColors.textDim,
+                    height: 1.55,
+                  ),
+                ),
+                const SizedBox(height: 12),
+                Wrap(
+                  spacing: 10,
+                  runSpacing: 10,
+                  children: [
+                    OutlinedButton(
+                      onPressed: _copyLogPath,
+                      child: const Text('复制日志路径'),
+                    ),
+                    OutlinedButton(
+                      onPressed: _openLogFolder,
+                      child: const Text('打开日志目录'),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                SelectableText(
+                  '${logFile().path}'
+                  '${File(logFile().path).existsSync() ? '' : '（还没有生成，播一次就会出现）'}',
+                  style: PavlText.footnote.copyWith(color: PavlColors.textDim),
                 ),
               ],
-            ),
-          ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(20, 8, 20, 0),
-            child: Text(
-              '${logFile().path}'
-              '${File(logFile().path).existsSync() ? '' : '（还没有生成，播一次就会出现）'}',
-              style: const TextStyle(fontSize: 11, color: PavlColors.textDim),
             ),
           ),
         ];
@@ -441,66 +477,55 @@ class _SettingsScreenState extends State<SettingsScreen> {
     final scrape = _scrape;
     if (scrape == null) return const [];
     return [
-      SwitchListTile(
+      PavlSwitchRow(
+        title: '服务端刮削',
+        subtitle: '开启后服务端会按片名去豆瓣、IMDb、B站找海报与简介。'
+            '关掉后不再联网，已经抓到的记录仍保留在服务端。',
         value: scrape.enabled,
-        title: const Text('服务端刮削'),
-        subtitle: const Text(
-          '开启后服务端会按片名去豆瓣、IMDb、B站找海报与简介。'
-          '关掉后不再联网，已经抓到的记录仍保留在服务端。',
-        ),
         onChanged: _scrapeBusy
             ? null
             : (value) => _saveScrapeConfig(enabled: value),
       ),
       if (scrape.enabled) ...[
-        SwitchListTile(
+        PavlSwitchRow(
+          title: '自动匹配',
+          subtitle: '片库里出现新片时，只有片名高度吻合才自动采纳，'
+              '拿不准的留给手动选择。',
           value: scrape.autoMatch,
-          title: const Text('自动匹配'),
-          subtitle: const Text(
-            '片库里出现新片时，只有片名高度吻合才自动采纳，'
-            '拿不准的留给手动选择。',
-          ),
           onChanged: _scrapeBusy
               ? null
               : (value) => _saveScrapeConfig(autoMatch: value),
         ),
         Padding(
-          padding: const EdgeInsets.fromLTRB(20, 4, 20, 4),
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 2),
           child: Text(
             '信息来源',
-            style: const TextStyle(
-              fontSize: 12.5,
+            style: PavlText.subheadline.copyWith(
               color: PavlColors.textDim,
+              fontWeight: FontWeight.w400,
             ),
           ),
         ),
         for (final option in scrape.availableSources)
-          CheckboxListTile(
+          // 关掉最后一个源就没得刮了，禁掉这一格而不是让用户点了没反应。
+          PavlCheckRow(
+            title: option.label,
             value: scrape.sources.contains(option.id),
-            dense: true,
-            controlAffinity: ListTileControlAffinity.leading,
-            title: Text(option.label),
-            // 关掉最后一个源就没得刮了，禁掉这一格而不是让用户点了没反应。
             onChanged: _scrapeBusy ||
                     (scrape.sources.length == 1 &&
                         scrape.sources.contains(option.id))
                 ? null
-                : (checked) => _toggleSource(option.id, checked ?? false),
+                : (checked) => _toggleSource(option.id, checked),
           ),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(20, 4, 20, 8),
-          child: Text(
-            _scrapeStatusText(scrape),
-            style: const TextStyle(
-              fontSize: 12.5,
-              color: PavlColors.textDim,
-              height: 1.5,
-            ),
-          ),
+        PavlFootnote(
+          _scrapeStatusText(scrape),
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
         ),
         Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 20),
-          child: Row(
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 14),
+          child: Wrap(
+            spacing: 10,
+            runSpacing: 10,
             children: [
               OutlinedButton(
                 onPressed: _scrapeBusy || scrape.running
@@ -508,7 +533,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     : _runAutoScrape,
                 child: Text(scrape.running ? '正在刮削' : '刮削整个片库'),
               ),
-              const SizedBox(width: 10),
               OutlinedButton(
                 onPressed: _scrapeBusy ? null : _clearScrape,
                 child: const Text('清除刮削记录'),
@@ -591,6 +615,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
             child: const Text('取消'),
           ),
           TextButton(
+            style: TextButton.styleFrom(foregroundColor: PavlColors.danger),
             onPressed: () => Navigator.pop(context, true),
             child: const Text('清除'),
           ),
@@ -685,31 +710,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
   }
 }
 
-/// 小节标题：「应用」「本机」「服务器」「排查」。
-///
-/// 与连接页的同类标题保持一套字号与字重，设置页里不另起一种。
-class _SectionTitle extends StatelessWidget {
-  const _SectionTitle(this.text);
-
-  final String text;
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(22, 12, 20, 6),
-      child: Text(
-        text,
-        style: const TextStyle(
-          fontSize: 12,
-          fontWeight: FontWeight.w600,
-          color: PavlColors.textDim,
-          letterSpacing: 1.0,
-        ),
-      ),
-    );
-  }
-}
-
 /// 许可全文弹窗。
 ///
 /// 条款是纯文本，内容比屏幕长，所以整块可滚动，并且允许选中复制——把某段
@@ -723,8 +723,6 @@ class _LicenseDialog extends StatelessWidget {
   Widget build(BuildContext context) {
     final media = MediaQuery.of(context).size;
     return Dialog(
-      backgroundColor: PavlColors.surface,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
       child: ConstrainedBox(
         constraints: BoxConstraints(
           maxWidth: 680,
@@ -735,21 +733,15 @@ class _LicenseDialog extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Padding(
-              padding: const EdgeInsets.fromLTRB(20, 16, 8, 8),
+              padding: const EdgeInsets.fromLTRB(20, 16, 8, 10),
               child: Row(
                 children: [
                   const Expanded(
-                    child: Text(
-                      '许可',
-                      style: TextStyle(
-                        fontSize: 17,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
+                    child: Text('许可', style: PavlText.title2),
                   ),
                   IconButton(
                     tooltip: '关闭',
-                    icon: const Icon(Icons.close, size: 20),
+                    icon: const Icon(Icons.close, size: 19),
                     onPressed: () => Navigator.of(context).pop(),
                   ),
                 ],
@@ -758,10 +750,14 @@ class _LicenseDialog extends StatelessWidget {
             const Divider(height: 1),
             Flexible(
               child: SingleChildScrollView(
-                padding: const EdgeInsets.fromLTRB(20, 14, 20, 18),
+                padding: const EdgeInsets.fromLTRB(20, 14, 20, 20),
                 child: SelectableText(
                   text,
-                  style: const TextStyle(fontSize: 12.5, height: 1.6),
+                  style: PavlText.body.copyWith(
+                    fontSize: 12.5,
+                    color: PavlColors.text,
+                    height: 1.6,
+                  ),
                 ),
               ),
             ),
@@ -772,7 +768,7 @@ class _LicenseDialog extends StatelessWidget {
   }
 }
 
-/// 宽屏的左侧目录栏。
+/// 宽屏的左侧目录栏（macOS 系统设置式侧栏）。
 class _TabRail extends StatelessWidget {
   const _TabRail({required this.current, required this.onSelect});
 
@@ -782,13 +778,16 @@ class _TabRail extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return ListView(
-      padding: const EdgeInsets.symmetric(vertical: 8),
+      padding: const EdgeInsets.fromLTRB(10, 12, 10, 12),
       children: [
         for (final tab in SettingsTab.values)
-          _TabTile(
-            tab: tab,
-            selected: tab == current,
-            onTap: () => onSelect(tab),
+          Padding(
+            padding: const EdgeInsets.only(bottom: 2),
+            child: _TabTile(
+              tab: tab,
+              selected: tab == current,
+              onTap: () => onSelect(tab),
+            ),
           ),
       ],
     );
@@ -806,12 +805,12 @@ class _TabStrip extends StatelessWidget {
   Widget build(BuildContext context) {
     return SingleChildScrollView(
       scrollDirection: Axis.horizontal,
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
       child: Row(
         children: [
           for (final tab in SettingsTab.values)
             Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 4),
+              padding: const EdgeInsets.symmetric(horizontal: 2),
               child: _TabTile(
                 tab: tab,
                 selected: tab == current,
@@ -825,6 +824,7 @@ class _TabStrip extends StatelessWidget {
   }
 }
 
+/// 侧栏目录项：图标 + 文案，选中态用浅色强调底与强调色文字。
 class _TabTile extends StatelessWidget {
   const _TabTile({
     required this.tab,
@@ -842,46 +842,38 @@ class _TabTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // 选中与否只靠颜色和底色区分，不改字号：大小一变，扫视时会觉得目录
-    // 与正文是两个层级的东西。
-    final style = tab.textStyle(context)?.copyWith(
-          color: selected ? PavlColors.accent : PavlColors.text,
-          fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
-        );
-    if (compact) {
-      return InkWell(
+    final color = selected ? PavlColors.accent : PavlColors.text;
+    final iconColor = selected ? PavlColors.accent : PavlColors.textDim;
+    return Material(
+      color: selected
+          ? PavlColors.accent.withValues(alpha: 0.16)
+          : Colors.transparent,
+      borderRadius: BorderRadius.circular(PavlRadius.small),
+      child: InkWell(
         key: tab.tabKey,
         onTap: onTap,
-        borderRadius: BorderRadius.circular(10),
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-          decoration: BoxDecoration(
-            color: selected
-                ? PavlColors.accent.withValues(alpha: 0.14)
-                : Colors.transparent,
-            borderRadius: BorderRadius.circular(10),
+        borderRadius: BorderRadius.circular(PavlRadius.small),
+        child: Padding(
+          padding: EdgeInsets.symmetric(
+            horizontal: compact ? 12 : 12,
+            vertical: compact ? 8 : 9,
           ),
-          child: Text(tab.label, style: style),
-        ),
-      );
-    }
-    return InkWell(
-      key: tab.tabKey,
-      onTap: onTap,
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
-        decoration: BoxDecoration(
-          color: selected
-              ? PavlColors.accent.withValues(alpha: 0.14)
-              : Colors.transparent,
-          border: Border(
-            left: BorderSide(
-              width: 3,
-              color: selected ? PavlColors.accent : Colors.transparent,
-            ),
+          child: Row(
+            mainAxisSize: compact ? MainAxisSize.min : MainAxisSize.max,
+            children: [
+              Icon(tab.icon, size: 17, color: iconColor),
+              const SizedBox(width: 9),
+              Text(
+                tab.label,
+                style: PavlText.body.copyWith(
+                  fontSize: 13.5,
+                  color: color,
+                  fontWeight: selected ? FontWeight.w400 : FontWeight.w400,
+                ),
+              ),
+            ],
           ),
         ),
-        child: Text(tab.label, style: style),
       ),
     );
   }
@@ -911,7 +903,7 @@ class _KvTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final row = Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 6),
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -919,28 +911,38 @@ class _KvTile extends StatelessWidget {
           // 「客户端版本」折成两行。上限防止某个超长标签把值挤没。
           ConstrainedBox(
             constraints: const BoxConstraints(minWidth: 96, maxWidth: 200),
-            child: Text(
-              label,
-              style: const TextStyle(fontSize: 13, color: PavlColors.textDim),
+            child: Padding(
+              padding: const EdgeInsets.only(top: 1),
+              child: Text(
+                label,
+                style: PavlText.body.copyWith(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w400,
+                  color: PavlColors.text,
+                ),
+              ),
             ),
           ),
-          const SizedBox(width: 12),
+          const SizedBox(width: 14),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 SelectableText(
                   value,
-                  style: const TextStyle(fontSize: 13, height: 1.4),
+                  style: PavlText.body.copyWith(
+                    fontSize: 13,
+                    color: PavlColors.textDim,
+                    height: 1.4,
+                  ),
                 ),
                 if (hint != null)
                   Padding(
                     padding: const EdgeInsets.only(top: 2),
                     child: Text(
                       hint!,
-                      style: const TextStyle(
-                        fontSize: 12,
-                        color: PavlColors.textDim,
+                      style: PavlText.footnote.copyWith(
+                        color: PavlColors.tertiary,
                       ),
                     ),
                   ),
@@ -950,12 +952,67 @@ class _KvTile extends StatelessWidget {
           if (onTap != null)
             const Padding(
               padding: EdgeInsets.only(left: 8, top: 2),
-              child: Icon(Icons.chevron_right, size: 20),
+              child: Icon(Icons.chevron_right, size: 17, color: PavlColors.tertiary),
             ),
         ],
       ),
     );
     if (onTap == null) return row;
-    return InkWell(onTap: onTap, child: row);
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(onTap: onTap, child: row),
+    );
+  }
+}
+
+/// 可点击的跳转行：标题 + 说明 + 右箭头（关于页「许可」）。
+class _LinkTile extends StatelessWidget {
+  const _LinkTile({
+    required this.title,
+    this.subtitle,
+    required this.onTap,
+  });
+
+  final String title;
+  final String? subtitle;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+          child: Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      title,
+                      style: PavlText.body.copyWith(fontWeight: FontWeight.w400),
+                    ),
+                    if (subtitle != null) ...[
+                      const SizedBox(height: 2),
+                      Text(
+                        subtitle!,
+                        style: PavlText.footnote.copyWith(
+                          color: PavlColors.textDim,
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+              const Icon(Icons.chevron_right, size: 17, color: PavlColors.tertiary),
+            ],
+          ),
+        ),
+      ),
+    );
   }
 }

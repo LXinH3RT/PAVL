@@ -86,8 +86,6 @@ class _TrackMenuDialogState extends State<TrackMenuDialog> {
   @override
   Widget build(BuildContext context) {
     return Dialog(
-      backgroundColor: PavlColors.surface,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
       child: SizedBox(
         width: 720,
         height: 460,
@@ -113,12 +111,12 @@ class _TrackMenuDialogState extends State<TrackMenuDialog> {
 
   Widget _header() {
     return Padding(
-      padding: const EdgeInsets.fromLTRB(20, 16, 12, 16),
+      padding: const EdgeInsets.fromLTRB(20, 16, 10, 14),
       child: Row(
         children: [
           const Icon(Icons.tune, size: 18, color: PavlColors.textDim),
-          const SizedBox(width: 10),
-          const Text('音轨与字幕', style: TextStyle(fontSize: 16)),
+          const SizedBox(width: 9),
+          const Text('音轨与字幕', style: PavlText.title2),
           const Spacer(),
           IconButton(
             onPressed: () => Navigator.of(context).pop(),
@@ -220,7 +218,7 @@ class _TrackMenuDialogState extends State<TrackMenuDialog> {
                         : '外挂字幕',
                     style: const TextStyle(
                       fontSize: 11,
-                      fontWeight: FontWeight.w600,
+                      fontWeight: FontWeight.w400,
                       color: PavlColors.textDim,
                       letterSpacing: 0.8,
                     ),
@@ -256,10 +254,10 @@ class _TrackMenuDialogState extends State<TrackMenuDialog> {
         child: Text(
           text,
           style: const TextStyle(
-            fontSize: 11,
-            fontWeight: FontWeight.w600,
+            fontSize: 11.5,
+            fontWeight: FontWeight.w400,
             color: PavlColors.textDim,
-            letterSpacing: 0.8,
+            letterSpacing: 0.5,
           ),
         ),
       );
@@ -280,23 +278,24 @@ class _TrackMenuDialogState extends State<TrackMenuDialog> {
     return Padding(
       padding: const EdgeInsets.only(bottom: 2),
       child: Material(
-        color: selected ? PavlColors.accentDim.withValues(alpha: 0.35) : Colors.transparent,
-        borderRadius: BorderRadius.circular(6),
+        color: selected
+            ? PavlColors.accent.withValues(alpha: 0.16)
+            : Colors.transparent,
+        borderRadius: BorderRadius.circular(PavlRadius.small),
         child: InkWell(
           onTap: onTap,
-          borderRadius: BorderRadius.circular(6),
+          borderRadius: BorderRadius.circular(PavlRadius.small),
           child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
             child: Row(
               children: [
-                Icon(
-                  selected
-                      ? Icons.radio_button_checked
-                      : Icons.radio_button_unchecked,
-                  size: 16,
-                  color: selected ? PavlColors.accent : PavlColors.textDim,
+                SizedBox(
+                  width: 16,
+                  child: selected
+                      ? const Icon(Icons.check, size: 16, color: PavlColors.accent)
+                      : null,
                 ),
-                const SizedBox(width: 10),
+                const SizedBox(width: 8),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -306,9 +305,10 @@ class _TrackMenuDialogState extends State<TrackMenuDialog> {
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
-                          fontSize: 13,
+                          fontSize: 13.5,
+                          color: selected ? PavlColors.text : PavlColors.text,
                           fontWeight:
-                              selected ? FontWeight.w600 : FontWeight.normal,
+                              selected ? FontWeight.w400 : FontWeight.w400,
                         ),
                       ),
                       if (subtitle != null && subtitle.isNotEmpty) ...[
@@ -318,7 +318,7 @@ class _TrackMenuDialogState extends State<TrackMenuDialog> {
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: const TextStyle(
-                            fontSize: 11,
+                            fontSize: 11.5,
                             color: PavlColors.textDim,
                           ),
                         ),

@@ -14,6 +14,14 @@ import 'package:flutter/material.dart';
 import '../../api/pavl_client.dart';
 import '../../app.dart';
 
+/// 片库行尾部的分隔线（在分组卡片里由各页按需打开）。
+Widget _rowDivider() => const Divider(
+      height: 1,
+      thickness: 0.6,
+      indent: 52,
+      color: PavlColors.separator,
+    );
+
 /// 片库里的一个文件夹：一行写文件夹名与集数，点开才是里面的各集。
 class LibraryGroupTile extends StatelessWidget {
   const LibraryGroupTile({
@@ -22,6 +30,7 @@ class LibraryGroupTile extends StatelessWidget {
     required this.expanded,
     required this.onTap,
     this.posterUrl,
+    this.showDivider = false,
   });
 
   final LibraryGroup group;
@@ -35,66 +44,70 @@ class LibraryGroupTile extends StatelessWidget {
   /// 海报的绝对地址，没刮到或客户端关掉刮削时为 null。
   final String? posterUrl;
 
+  /// 是否在行尾画分隔线（片库列表用）。
+  final bool showDivider;
+
   @override
   Widget build(BuildContext context) {
     final scrape = group.scrape;
     final title = (scrape?.title.isNotEmpty ?? false) ? scrape!.title : group.name;
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 2),
-      child: Material(
-        color: Colors.transparent,
-        child: InkWell(
-          onTap: onTap,
-          borderRadius: BorderRadius.circular(8),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-            child: Row(
-              children: [
-                _Leading(
-                  posterUrl: posterUrl,
-                  fallback: Icon(
-                    expanded ? Icons.folder_open : Icons.folder_outlined,
-                    size: 20,
-                    color: PavlColors.textDim,
-                  ),
+    final row = Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(PavlRadius.small),
+        child: Padding(
+          padding: EdgeInsets.fromLTRB(14, 9, 12, 9),
+          child: Row(
+            children: [
+              _Leading(
+                posterUrl: posterUrl,
+                fallback: Icon(
+                  expanded ? Icons.folder_open : Icons.folder_outlined,
+                  size: 20,
+                  color: PavlColors.folder,
                 ),
-                const SizedBox(width: 14),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(
-                        title,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(fontSize: 14),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: PavlText.body.copyWith(
+                        fontSize: 14.5,
+                        fontWeight: FontWeight.w400,
                       ),
-                      const SizedBox(height: 3),
-                      Text(
-                        groupSubtitle(group, showScrape: posterUrl != null),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          fontSize: 11,
-                          color: PavlColors.textDim,
-                        ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      groupSubtitle(group, showScrape: posterUrl != null),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: PavlText.footnote.copyWith(
+                        color: PavlColors.textDim,
                       ),
-                    ],
-                  ),
+                    ),
+                  ],
                 ),
-                const SizedBox(width: 8),
-                Icon(
-                  expanded ? Icons.expand_less : Icons.expand_more,
-                  size: 18,
-                  color: PavlColors.textDim,
-                ),
-              ],
-            ),
+              ),
+              const SizedBox(width: 8),
+              Icon(
+                expanded ? Icons.expand_less : Icons.expand_more,
+                size: 18,
+                color: PavlColors.tertiary,
+              ),
+            ],
           ),
         ),
       ),
     );
+    if (!showDivider) return row;
+    return Column(mainAxisSize: MainAxisSize.min, children: [row, _rowDivider()]);
   }
 }
 
@@ -147,7 +160,7 @@ class _Leading extends StatelessWidget {
       width: _width,
       height: _height,
       child: ClipRRect(
-        borderRadius: BorderRadius.circular(4),
+        borderRadius: BorderRadius.circular(6),
         child: Image.network(
           url,
           width: _width,
@@ -174,6 +187,7 @@ class LibraryTile extends StatelessWidget {
     required this.onTap,
     this.indent = false,
     this.posterUrl,
+    this.showDivider = false,
   });
 
   final MediaEntry entry;
@@ -186,6 +200,9 @@ class LibraryTile extends StatelessWidget {
   /// 重复显示只是噪音。
   final String? posterUrl;
 
+  /// 是否在行尾画分隔线（片库列表用）。
+  final bool showDivider;
+
   @override
   Widget build(BuildContext context) {
     final title = entry.displayTitle;
@@ -195,123 +212,129 @@ class LibraryTile extends StatelessWidget {
       if (entry.year != null && entry.year! > 0) '${entry.year}',
       if (_readableSize(entry.size).isNotEmpty) _readableSize(entry.size),
     ];
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 2),
-      child: Material(
-        color: Colors.transparent,
-        child: InkWell(
-          onTap: onTap,
-          borderRadius: BorderRadius.circular(8),
-          child: Padding(
-            padding: EdgeInsets.fromLTRB(indent ? 40 : 12, 10, 12, 10),
-            child: Row(
-              children: [
-                _Leading(
-                  posterUrl: posterUrl,
-                  fallback: const Icon(Icons.movie_outlined,
-                      size: 20, color: PavlColors.accent),
-                ),
-                const SizedBox(width: 14),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(
-                        title,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(fontSize: 14),
+    final row = Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(PavlRadius.small),
+        child: Padding(
+          padding: EdgeInsets.fromLTRB(indent ? 42 : 14, 9, 12, 9),
+          child: Row(
+            children: [
+              _Leading(
+                posterUrl: posterUrl,
+                fallback: const Icon(Icons.movie_outlined,
+                    size: 20, color: PavlColors.accent),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: PavlText.body.copyWith(
+                        fontSize: 14.5,
+                        fontWeight: FontWeight.w400,
                       ),
-                      const SizedBox(height: 3),
-                      Text(
-                        meta.isEmpty ? entry.path : meta.join(' · '),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          fontSize: 11,
-                          color: PavlColors.textDim,
-                        ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      meta.isEmpty ? entry.path : meta.join(' · '),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: PavlText.footnote.copyWith(
+                        color: PavlColors.textDim,
                       ),
-                    ],
-                  ),
+                    ),
+                  ],
                 ),
-                const SizedBox(width: 8),
-                const Icon(Icons.play_circle_outline,
-                    size: 18, color: PavlColors.textDim),
-              ],
-            ),
+              ),
+              const SizedBox(width: 8),
+              const Icon(Icons.play_circle_outline,
+                  size: 18, color: PavlColors.tertiary),
+            ],
           ),
         ),
       ),
     );
+    if (!showDivider) return row;
+    return Column(mainAxisSize: MainAxisSize.min, children: [row, _rowDivider()]);
   }
 }
 
 /// 最近播放的一行：多一条已看比例。
 class LibraryRecentTile extends StatelessWidget {
-  const LibraryRecentTile({super.key, required this.entry, required this.onTap});
+  const LibraryRecentTile({
+    super.key,
+    required this.entry,
+    required this.onTap,
+    this.showDivider = false,
+  });
 
   final RecentEntry entry;
   final VoidCallback onTap;
+  final bool showDivider;
 
   @override
   Widget build(BuildContext context) {
     final ratio = entry.ratio;
     final finished = entry.finished;
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 2),
-      child: Material(
-        color: Colors.transparent,
-        child: InkWell(
-          onTap: onTap,
-          borderRadius: BorderRadius.circular(8),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-            child: Row(
-              children: [
-                const Icon(Icons.history, size: 18, color: PavlColors.textDim),
-                const SizedBox(width: 14),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(
-                        entry.displayName,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(fontSize: 14),
+    final row = Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(PavlRadius.small),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(14, 9, 12, 9),
+          child: Row(
+            children: [
+              const Icon(Icons.history, size: 18, color: PavlColors.textDim),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      entry.displayName,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: PavlText.body.copyWith(
+                        fontSize: 14.5,
+                        fontWeight: FontWeight.w400,
                       ),
-                      const SizedBox(height: 5),
-                      ClipRRect(
-                        borderRadius: BorderRadius.circular(2),
-                        child: LinearProgressIndicator(
-                          value: finished ? 1 : ratio,
-                          minHeight: 3,
-                          backgroundColor: PavlColors.surfaceHigh,
-                          valueColor: AlwaysStoppedAnimation<Color>(
-                            finished ? PavlColors.success : PavlColors.accent,
-                          ),
+                    ),
+                    const SizedBox(height: 5),
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(2),
+                      child: LinearProgressIndicator(
+                        value: finished ? 1 : ratio,
+                        minHeight: 3,
+                        backgroundColor: PavlColors.fill,
+                        valueColor: AlwaysStoppedAnimation<Color>(
+                          finished ? PavlColors.success : PavlColors.accent,
                         ),
                       ),
-                    ],
-                  ),
+                    ),
+                  ],
                 ),
-                const SizedBox(width: 10),
-                Text(
-                  finished ? '已看完' : _percent(ratio),
-                  style: const TextStyle(
-                    fontSize: 11,
-                    color: PavlColors.textDim,
-                  ),
-                ),
-              ],
-            ),
+              ),
+              const SizedBox(width: 10),
+              Text(
+                finished ? '已看完' : _percent(ratio),
+                style: PavlText.footnote.copyWith(color: PavlColors.textDim),
+              ),
+            ],
           ),
         ),
       ),
     );
+    if (!showDivider) return row;
+    return Column(mainAxisSize: MainAxisSize.min, children: [row, _rowDivider()]);
   }
 
   static String _percent(double ratio) {

@@ -89,8 +89,7 @@ class _PairDialogState extends State<PairDialog> {
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
-      backgroundColor: PavlColors.surface,
-      title: const Text('配对设备', style: TextStyle(fontSize: 18)),
+      title: const Text('配对设备'),
       content: SizedBox(
         width: 360,
         child: Column(
@@ -99,7 +98,7 @@ class _PairDialogState extends State<PairDialog> {
           children: [
             Text(
               '在 ${widget.serverName} 的托盘菜单里查看 PIN，然后输入到这里。',
-              style: const TextStyle(fontSize: 13, color: PavlColors.textDim),
+              style: PavlText.callout.copyWith(color: PavlColors.textDim),
             ),
             const SizedBox(height: 20),
             TextField(
@@ -111,7 +110,7 @@ class _PairDialogState extends State<PairDialog> {
               style: const TextStyle(
                 fontSize: 26,
                 letterSpacing: 12,
-                fontWeight: FontWeight.w600,
+                fontWeight: FontWeight.w400,
               ),
               decoration: InputDecoration(
                 counterText: '',
@@ -121,7 +120,6 @@ class _PairDialogState extends State<PairDialog> {
                   letterSpacing: 12,
                   color: PavlColors.textDim.withValues(alpha: 0.3),
                 ),
-                border: const OutlineInputBorder(),
                 errorText: _error,
               ),
               keyboardType: TextInputType.number,
@@ -131,7 +129,7 @@ class _PairDialogState extends State<PairDialog> {
             const SizedBox(height: 8),
             const Text(
               '配对成功后，这台设备会出现在服务端的设备列表里，可单独吊销。',
-              style: TextStyle(fontSize: 12, color: PavlColors.textDim),
+              style: TextStyle(fontSize: 11.5, color: PavlColors.textDim, height: 1.45),
             ),
           ],
         ),

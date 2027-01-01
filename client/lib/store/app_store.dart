@@ -1,4 +1,4 @@
-/// 本地持久化：服务器列表、设备身份、每部片的音轨字幕偏好。
+/// 本地持久化：服务器列表、播放连接、设备身份、每部片的音轨字幕偏好。
 ///
 /// 用 JSON 文件存，不引第三方依赖。位置优先取可执行文件同级的
 /// `PAVL-data/`（便携），该目录不可写时才退回系统的应用数据目录。
@@ -10,10 +10,53 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 
 import '../api/pavl_client.dart';
+import '../player/stream_url.dart' show streamTitleFromUrl;
 
 // 偏好的进出都要经过协议层和服务端，模型统一放在那里。这里再导出一次，
 // 免得所有用到 [TrackPreference] 的界面文件都要多写一行 import。
 export '../api/pavl_client.dart' show TrackPreference;
+
+/// 保存下来的播放连接（互联网流地址）。
+///
+/// 只存标题、地址和最近打开时间，不保存播放进度：网络流由客户端直接解码，
+/// 不经过 PAVL 服务端。
+class StreamSource {
+  StreamSource({
+    required this.id,
+    required this.title,
+    required this.url,
+    this.lastOpenedAt = 0,
+  });
+
+  final String id;
+  final String title;
+  final String url;
+
+  /// 最近一次播放的毫秒时间戳，0 表示还没播放过。
+  int lastOpenedAt;
+
+  Map<String, Object?> toJson() => {
+        'id': id,
+        'title': title,
+        'url': url,
+        if (lastOpenedAt > 0) 'lastOpenedAt': lastOpenedAt,
+      };
+
+  static StreamSource fromJson(Map<String, Object?> json) {
+    final url = json['url'] as String? ?? '';
+    final title = json['title'] as String?;
+    final parsed = Uri.tryParse(url);
+    return StreamSource(
+      id: json['id'] as String? ?? '',
+      title: title ??
+          (parsed == null || parsed.host.isEmpty
+              ? '网络流'
+              : streamTitleFromUrl(parsed)),
+      url: url,
+      lastOpenedAt: (json['lastOpenedAt'] as num?)?.toInt() ?? 0,
+    );
+  }
+}
 
 /// 便携目录名：放在可执行文件旁边，整个文件夹拷走就能带着配对状态。
 ///
@@ -131,6 +174,20 @@ class AppStore {
   /// 上次选中的服务器 id。
   String? lastServerId;
 
+  /// 每台服务器最近一次被打开（进入目录或播放其中视频）的毫秒时间戳。
+  ///
+  /// 只记在本地：它决定首页里在线源之间的顺序，换设备后各自记各自的。
+  Map<String, int> serverOpenedAt = {};
+
+  /// 每台服务器根目录最近一次成功拉到的列表。
+  ///
+  /// 服务器离线时首页照常列出这些条目，但标记为离线；重新连上后会被
+  /// 新拉到的列表覆盖。
+  Map<String, List<BrowseEntry>> serverEntries = {};
+
+  /// 保存下来的播放连接，顺序即添加顺序，展示时按 [StreamSource.lastOpenedAt] 排。
+  List<StreamSource> streams = [];
+
   /// 每部片的音轨字幕偏好，键是服务器 id + 片路径。
   ///
   /// 便携版服务端只存在这里；安装版还会同步到服务端，本地这一份作为读取
@@ -239,6 +296,36 @@ class AppStore {
       });
     }
 
+    final rawStreams = json['streams'];
+    if (rawStreams is List) {
+      streams = [
+        for (final item in rawStreams)
+          if (item is Map) StreamSource.fromJson(item.cast<String, Object?>()),
+      ].where((e) => e.id.isNotEmpty && e.url.isNotEmpty).toList();
+    }
+
+    final rawOpened = json['serverOpenedAt'];
+    if (rawOpened is Map) {
+      rawOpened.forEach((key, value) {
+        if (key is String && value is num) {
+          serverOpenedAt[key] = value.toInt();
+        }
+      });
+    }
+
+    final rawEntries = json['serverEntries'];
+    if (rawEntries is Map) {
+      rawEntries.forEach((key, value) {
+        if (key is String && value is List) {
+          serverEntries[key] = [
+            for (final item in value)
+              if (item is Map)
+                BrowseEntry.fromJson(item.cast<String, Object?>()),
+          ];
+        }
+      });
+    }
+
     // 首次运行生成了新 id，立刻落盘，避免每次启动都变。
     if (json['deviceId'] != deviceId) await save();
   }
@@ -248,6 +335,13 @@ class AppStore {
     final now = DateTime.now().microsecondsSinceEpoch.toRadixString(16);
     final random = now.hashCode.toRadixString(16).padLeft(8, '0');
     return '$now-$random';
+  }
+
+  /// 给播放连接生成一个本地 id。
+  static String _newStreamId() {
+    final now = DateTime.now().microsecondsSinceEpoch.toRadixString(16);
+    final random = now.hashCode.toRadixString(16).padLeft(8, '0');
+    return 'stream-$now-$random';
   }
 
   /// 上一次写盘的完成信号。配置只有一份 JSON 文件，播放时防抖保存音量
@@ -283,6 +377,12 @@ class AppStore {
       'volume': volume,
       'audioBalance': audioBalance,
       'servers': servers.map((e) => e.toJson()).toList(),
+      'streams': streams.map((e) => e.toJson()).toList(),
+      'serverOpenedAt': serverOpenedAt,
+      'serverEntries': serverEntries.map(
+        (key, value) =>
+            MapEntry(key, value.map((e) => e.toJson()).toList()),
+      ),
       'trackPreferences': trackPreferences.map(
         (key, value) => MapEntry(key, value.toJson()),
       ),
@@ -364,6 +464,55 @@ class AppStore {
   Future<void> removeServer(String serverId) async {
     servers.removeWhere((e) => e.serverId == serverId);
     if (lastServerId == serverId) lastServerId = null;
+    serverOpenedAt.remove(serverId);
+    serverEntries.remove(serverId);
+    await save();
+  }
+
+  /// 记下一次打开这台服务器的时间。
+  Future<void> touchServer(String serverId) async {
+    serverOpenedAt[serverId] = DateTime.now().millisecondsSinceEpoch;
+    await save();
+  }
+
+  /// 记住这台服务器根目录最近一次成功拉到的列表，离线时照常展示。
+  Future<void> rememberServerEntries(
+    String serverId,
+    List<BrowseEntry> entries,
+  ) async {
+    serverEntries[serverId] = List<BrowseEntry>.unmodifiable(entries);
+    await save();
+  }
+
+  /// 添加一条播放连接，返回保存后的记录。
+  Future<StreamSource> addStream({
+    required String title,
+    required String url,
+  }) async {
+    final stream = StreamSource(
+      id: _newStreamId(),
+      title: title,
+      url: url,
+    );
+    streams.add(stream);
+    await save();
+    return stream;
+  }
+
+  /// 删除一条播放连接。
+  Future<void> removeStream(String id) async {
+    streams.removeWhere((e) => e.id == id);
+    await save();
+  }
+
+  /// 记下播放连接最近一次播放的时间。
+  Future<void> touchStream(String id) async {
+    for (final stream in streams) {
+      if (stream.id == id) {
+        stream.lastOpenedAt = DateTime.now().millisecondsSinceEpoch;
+        break;
+      }
+    }
     await save();
   }
 }

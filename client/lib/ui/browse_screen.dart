@@ -14,6 +14,7 @@ import 'library_screen.dart';
 import 'player_screen.dart';
 import 'settings_screen.dart';
 import 'stream_url_dialog.dart';
+import 'widgets/apple_ui.dart';
 import 'widgets/entry_tile.dart';
 
 /// 浏览页。
@@ -22,10 +23,16 @@ class BrowseScreen extends StatefulWidget {
     super.key,
     required this.store,
     required this.connection,
+    this.initialPath = '',
   });
 
   final AppStore store;
   final ServerConnection connection;
+
+  /// 打开时直接进入的目录，空串表示根。
+  ///
+  /// 首页把各源的共享内容平铺展示，点其中一个文件夹时用它直接进到该目录。
+  final String initialPath;
 
   @override
   State<BrowseScreen> createState() => _BrowseScreenState();
@@ -50,7 +57,9 @@ class _BrowseScreenState extends State<BrowseScreen> {
     super.initState();
     _connection = widget.connection;
     _client = _makeClient();
-    unawaited(_load(''));
+    _currentPath = widget.initialPath;
+    _syncCrumbs(_currentPath);
+    unawaited(_load(widget.initialPath));
   }
 
   @override
@@ -222,9 +231,6 @@ class _BrowseScreenState extends State<BrowseScreen> {
     return Scaffold(
       appBar: AppBar(
         title: _titleRow(),
-        backgroundColor: PavlColors.background,
-        surfaceTintColor: Colors.transparent,
-        elevation: 0,
         leading: _currentPath.isEmpty
             ? null
             : IconButton(
@@ -240,10 +246,22 @@ class _BrowseScreenState extends State<BrowseScreen> {
         actions: [
           if (!_connection.paired)
             Padding(
-              padding: const EdgeInsets.only(right: 8),
-              child: FilledButton.tonalIcon(
+              padding: const EdgeInsets.only(right: 6),
+              child: TextButton.icon(
                 onPressed: _pair,
-                icon: const Icon(Icons.key, size: 16),
+                style: TextButton.styleFrom(
+                  backgroundColor: PavlColors.accent.withValues(alpha: 0.16),
+                  foregroundColor: PavlColors.accent,
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+                  shape: const StadiumBorder(),
+                  minimumSize: const Size(0, 30),
+                  textStyle: TextStyle(
+                    fontFamily: PavlFonts.ui,
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w400,
+                  ),
+                ),
+                icon: const Icon(Icons.key, size: 15),
                 label: const Text('配对'),
               ),
             ),
@@ -267,12 +285,12 @@ class _BrowseScreenState extends State<BrowseScreen> {
             onPressed: _loading ? null : () => _load(_currentPath, rescan: true),
             icon: const Icon(Icons.refresh),
           ),
-          const SizedBox(width: 4),
+          const SizedBox(width: 6),
         ],
         bottom: _crumbs.isEmpty
             ? null
             : PreferredSize(
-                preferredSize: const Size.fromHeight(36),
+                preferredSize: const Size.fromHeight(34),
                 child: _breadcrumbBar(),
               ),
       ),
@@ -285,23 +303,30 @@ class _BrowseScreenState extends State<BrowseScreen> {
       children: [
         const Icon(Icons.dns_outlined, size: 18, color: PavlColors.textDim),
         const SizedBox(width: 8),
-        Text(_connection.name, style: const TextStyle(fontSize: 16)),
+        Flexible(
+          child: Text(
+            _connection.name,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: PavlText.title2,
+          ),
+        ),
       ],
     );
   }
 
   Widget _breadcrumbBar() {
     return Container(
-      height: 36,
+      height: 34,
       alignment: Alignment.centerLeft,
-      padding: const EdgeInsets.symmetric(horizontal: 16),
+      padding: const EdgeInsets.symmetric(horizontal: 20),
       child: SingleChildScrollView(
         scrollDirection: Axis.horizontal,
         child: Row(
           children: [
             _crumbChip('根目录', '', isFirst: true),
             for (final crumb in _crumbs) ...[
-              const Icon(Icons.chevron_right, size: 14, color: PavlColors.textDim),
+              const Icon(Icons.chevron_right, size: 14, color: PavlColors.tertiary),
               _crumbChip(crumb.name, crumb.path),
             ],
           ],
@@ -316,13 +341,13 @@ class _BrowseScreenState extends State<BrowseScreen> {
       onTap: isCurrent ? null : () => _load(path),
       borderRadius: BorderRadius.circular(6),
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
         child: Text(
           label,
           style: TextStyle(
-            fontSize: 12,
+            fontSize: 12.5,
             color: isCurrent ? PavlColors.text : PavlColors.textDim,
-            fontWeight: isCurrent ? FontWeight.w600 : FontWeight.normal,
+            fontWeight: isCurrent ? FontWeight.w400 : FontWeight.normal,
           ),
         ),
       ),
@@ -337,56 +362,58 @@ class _BrowseScreenState extends State<BrowseScreen> {
       return _unauthorizedView();
     }
     if (_error != null) {
-      return Center(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Icon(Icons.cloud_off, size: 40, color: PavlColors.textDim),
-            const SizedBox(height: 12),
-            Text(_error!, style: const TextStyle(color: PavlColors.textDim)),
-            const SizedBox(height: 16),
-            OutlinedButton(
-              onPressed: () => _load(_currentPath),
-              child: const Text('重试'),
-            ),
-          ],
-        ),
+      return PavlEmptyState(
+        icon: Icons.cloud_off_outlined,
+        title: '无法读取目录',
+        message: _error,
+        actionLabel: '重试',
+        actionIcon: Icons.refresh,
+        onAction: () => _load(_currentPath),
       );
     }
     if (_entries.isEmpty) {
-      return const Center(
-        child: Text('这个文件夹是空的', style: TextStyle(color: PavlColors.textDim)),
+      return const PavlEmptyState(
+        icon: Icons.folder_open_outlined,
+        title: '这个文件夹是空的',
       );
     }
-    return ListView.builder(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-      itemCount: _entries.length,
-      itemBuilder: (_, index) {
-        final entry = _entries[index];
-        return EntryTile(
-          entry: entry,
-          onTap: () => _onTap(entry),
-        );
-      },
+    return Center(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 900),
+        child: Padding(
+          padding: kPavlPagePadding,
+          child: PavlCard(
+            child: ListView.separated(
+              padding: const EdgeInsets.symmetric(vertical: 5),
+              itemCount: _entries.length,
+              separatorBuilder: (_, __) => const Divider(
+                height: 1,
+                thickness: 0.6,
+                indent: 52,
+                color: PavlColors.separator,
+              ),
+              itemBuilder: (_, index) {
+                final entry = _entries[index];
+                return EntryTile(
+                  entry: entry,
+                  onTap: () => _onTap(entry),
+                );
+              },
+            ),
+          ),
+        ),
+      ),
     );
   }
 
   Widget _unauthorizedView() {
-    return Center(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          const Icon(Icons.lock_outline, size: 40, color: PavlColors.textDim),
-          const SizedBox(height: 12),
-          const Text('需要配对才能访问', style: TextStyle(color: PavlColors.textDim)),
-          const SizedBox(height: 16),
-          FilledButton.icon(
-            onPressed: _pair,
-            icon: const Icon(Icons.key, size: 16),
-            label: const Text('输入 PIN'),
-          ),
-        ],
-      ),
+    return PavlEmptyState(
+      icon: Icons.lock_outline,
+      title: '需要配对才能访问',
+      message: '在「${_connection.name}」的托盘菜单里查看 PIN，再输入到配对框中。',
+      actionLabel: '输入 PIN',
+      actionIcon: Icons.key,
+      onAction: _pair,
     );
   }
 }

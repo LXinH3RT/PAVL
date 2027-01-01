@@ -22,6 +22,7 @@ import '../store/app_store.dart';
 import '../util/app_log.dart';
 import 'player_screen.dart';
 import 'stream_url_dialog.dart';
+import 'widgets/apple_ui.dart';
 import 'widgets/library_tile.dart';
 
 /// 每页条数。取值考虑两点：足够填满一屏（避免首屏就要翻页），又不能让
@@ -207,7 +208,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
             Icon(Icons.video_library_outlined,
                 size: 18, color: PavlColors.textDim),
             SizedBox(width: 8),
-            Text('片库', style: TextStyle(fontSize: 16)),
+            Text('片库', style: PavlText.title2),
           ],
         ),
         actions: [
@@ -216,11 +217,8 @@ class _LibraryScreenState extends State<LibraryScreen> {
             onPressed: () => openNetworkStream(context, widget.store),
             icon: const Icon(Icons.link),
           ),
-          const SizedBox(width: 4),
+          const SizedBox(width: 6),
         ],
-        backgroundColor: PavlColors.background,
-        surfaceTintColor: Colors.transparent,
-        elevation: 0,
         bottom: PreferredSize(
           preferredSize: const Size.fromHeight(52),
           child: _searchBar(),
@@ -231,45 +229,36 @@ class _LibraryScreenState extends State<LibraryScreen> {
   }
 
   Widget _searchBar() {
-    return Container(
-      height: 52,
-      padding: const EdgeInsets.fromLTRB(16, 4, 16, 10),
-      alignment: Alignment.centerLeft,
-      child: TextField(
-        controller: _searchController,
-        onChanged: _onSearchChanged,
-        style: const TextStyle(fontSize: 13),
-        decoration: InputDecoration(
-          isDense: true,
-          hintText: '按标题或路径搜索',
-          hintStyle: const TextStyle(fontSize: 13, color: PavlColors.textDim),
-          prefixIcon: const Icon(Icons.search, size: 18),
-          prefixIconConstraints:
-              const BoxConstraints(minWidth: 36, minHeight: 32),
-          suffixIcon: _keyword.isEmpty
-              ? null
-              : IconButton(
-                  icon: const Icon(Icons.close, size: 16),
-                  tooltip: '清除',
-                  onPressed: () {
-                    _searchController.clear();
-                    _onSearchChanged('');
-                  },
-                ),
-          filled: true,
-          fillColor: PavlColors.surface,
-          contentPadding: const EdgeInsets.symmetric(vertical: 10),
-          border: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(8),
-            borderSide: const BorderSide(color: PavlColors.border),
-          ),
-          enabledBorder: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(8),
-            borderSide: const BorderSide(color: PavlColors.border),
-          ),
-          focusedBorder: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(8),
-            borderSide: const BorderSide(color: PavlColors.accent),
+    return Center(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 900),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 4, 20, 10),
+          child: TextField(
+            controller: _searchController,
+            onChanged: _onSearchChanged,
+            style: PavlText.body.copyWith(fontSize: 13.5),
+            decoration: InputDecoration(
+              isDense: true,
+              hintText: '按标题或路径搜索',
+              hintStyle: PavlText.callout.copyWith(color: PavlColors.tertiary),
+              prefixIcon: const Icon(Icons.search, size: 18),
+              prefixIconConstraints:
+                  const BoxConstraints(minWidth: 38, minHeight: 34),
+              suffixIcon: _keyword.isEmpty
+                  ? null
+                  : IconButton(
+                      icon: const Icon(Icons.close, size: 16),
+                      tooltip: '清除',
+                      onPressed: () {
+                        _searchController.clear();
+                        _onSearchChanged('');
+                      },
+                    ),
+              filled: true,
+              fillColor: PavlColors.fill,
+              contentPadding: const EdgeInsets.symmetric(vertical: 10),
+            ),
           ),
         ),
       ),
@@ -281,25 +270,20 @@ class _LibraryScreenState extends State<LibraryScreen> {
       return const Center(child: CircularProgressIndicator());
     }
     if (_error != null) {
-      return Center(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Icon(Icons.cloud_off, size: 40, color: PavlColors.textDim),
-            const SizedBox(height: 12),
-            Text(_error!, style: const TextStyle(color: PavlColors.textDim)),
-            const SizedBox(height: 16),
-            OutlinedButton(onPressed: _reload, child: const Text('重试')),
-          ],
-        ),
+      return PavlEmptyState(
+        icon: Icons.cloud_off_outlined,
+        title: '片库加载失败',
+        message: _error,
+        actionLabel: '重试',
+        actionIcon: Icons.refresh,
+        onAction: _reload,
       );
     }
     if (_items.isEmpty) {
-      return Center(
-        child: Text(
-          _keyword.isEmpty ? '片库里还没有视频' : '没有匹配「$_keyword」的视频',
-          style: const TextStyle(color: PavlColors.textDim),
-        ),
+      return PavlEmptyState(
+        icon: Icons.video_library_outlined,
+        title: _keyword.isEmpty ? '片库里还没有视频' : '没有匹配「$_keyword」的视频',
+        message: _keyword.isEmpty ? null : '换个关键词，或清空搜索看看全部影片。',
       );
     }
 
@@ -321,54 +305,69 @@ class _LibraryScreenState extends State<LibraryScreen> {
       }
     }
 
-    return ListView.builder(
-      controller: _scrollController,
-      padding: const EdgeInsets.fromLTRB(12, 8, 12, 16),
-      itemCount: recentCount +
-          (showRecent ? 1 : 0) +
-          rows.length +
-          1, // 末尾的状态行（正在加载 / 已全部加载）
-      itemBuilder: (context, index) {
-        if (showRecent && index == 0) {
-          return const _SectionLabel('最近播放');
-        }
-        if (index < recentCount + (showRecent ? 1 : 0)) {
-          final entry = _recent[index - 1];
-          return LibraryRecentTile(
-            entry: entry,
-            onTap: () => unawaited(_openRecent(entry)),
-          );
-        }
-        final rowIndex = index - recentCount - (showRecent ? 1 : 0);
-        if (rowIndex >= rows.length) {
-          return _footer();
-        }
-        final row = rows[rowIndex];
-        final entry = row.entry;
-        if (entry != null) {
-          return LibraryTile(
-            entry: entry,
-            indent: true,
-            onTap: () => unawaited(_open(entry)),
-          );
-        }
-        final group = row.group;
-        // 散放的单个视频直接排成一行，点开就播；只有文件夹才需要先展开。
-        if (!group.isDir && group.items.isNotEmpty) {
-          final video = group.items.first;
-          return LibraryTile(
-            entry: video,
-            onTap: () => unawaited(_open(video)),
-            posterUrl: _posterOf(group.scrape),
-          );
-        }
-        return LibraryGroupTile(
-          group: group,
-          expanded: _expanded.contains(group.path),
-          onTap: () => _toggle(group),
-          posterUrl: _posterOf(group.scrape),
-        );
-      },
+    return Center(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 900),
+        child: Padding(
+          padding: kPavlPagePadding,
+          child: PavlCard(
+            child: ListView.builder(
+              controller: _scrollController,
+              padding: const EdgeInsets.symmetric(vertical: 5),
+              itemCount: recentCount +
+                  (showRecent ? 1 : 0) +
+                  rows.length +
+                  1, // 末尾的状态行（正在加载 / 已全部加载）
+              itemBuilder: (context, index) {
+                if (showRecent && index == 0) {
+                  return const _SectionLabel('最近播放');
+                }
+                if (index < recentCount + (showRecent ? 1 : 0)) {
+                  final entry = _recent[index - 1];
+                  return LibraryRecentTile(
+                    entry: entry,
+                    showDivider: index < recentCount,
+                    onTap: () => unawaited(_openRecent(entry)),
+                  );
+                }
+                final rowIndex = index - recentCount - (showRecent ? 1 : 0);
+                if (rowIndex >= rows.length) {
+                  return _footer();
+                }
+                final row = rows[rowIndex];
+                final divider = rowIndex < rows.length - 1;
+                final entry = row.entry;
+                if (entry != null) {
+                  return LibraryTile(
+                    entry: entry,
+                    indent: true,
+                    showDivider: divider,
+                    onTap: () => unawaited(_open(entry)),
+                  );
+                }
+                final group = row.group;
+                // 散放的单个视频直接排成一行，点开就播；只有文件夹才需要先展开。
+                if (!group.isDir && group.items.isNotEmpty) {
+                  final video = group.items.first;
+                  return LibraryTile(
+                    entry: video,
+                    showDivider: divider,
+                    onTap: () => unawaited(_open(video)),
+                    posterUrl: _posterOf(group.scrape),
+                  );
+                }
+                return LibraryGroupTile(
+                  group: group,
+                  expanded: _expanded.contains(group.path),
+                  showDivider: divider,
+                  onTap: () => _toggle(group),
+                  posterUrl: _posterOf(group.scrape),
+                );
+              },
+            ),
+          ),
+        ),
+      ),
     );
   }
 
@@ -419,11 +418,11 @@ class _LibraryScreenState extends State<LibraryScreen> {
         ? '共 $total 项'
         : (videos > total ? '共 $total 项 · $videos 部视频' : '共 $total 项');
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 16),
+      padding: const EdgeInsets.symmetric(vertical: 14),
       child: Center(
         child: Text(
           text,
-          style: const TextStyle(fontSize: 12, color: PavlColors.textDim),
+          style: PavlText.footnote.copyWith(color: PavlColors.textDim),
         ),
       ),
     );
@@ -449,13 +448,12 @@ class _SectionLabel extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.fromLTRB(12, 6, 12, 8),
+      padding: const EdgeInsets.fromLTRB(16, 14, 16, 6),
       child: Text(
         text,
-        style: const TextStyle(
-          fontSize: 12,
+        style: PavlText.subheadline.copyWith(
           color: PavlColors.textDim,
-          fontWeight: FontWeight.w600,
+          fontWeight: FontWeight.w400,
         ),
       ),
     );

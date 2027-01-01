@@ -30,6 +30,23 @@ Future<void> openNetworkStream(BuildContext context, AppStore store) async {
     builder: (_) => const StreamUrlDialog(),
   );
   if (request == null || !context.mounted) return;
+  await playStreamUrl(
+    context,
+    store,
+    url: request.url,
+    title: request.title,
+  );
+}
+
+/// 直接播放一个已校验的网络流地址，不再弹输入框。
+///
+/// 首页里保存过的播放连接走这里；地址是否合法由调用方（添加时的校验）保证。
+Future<void> playStreamUrl(
+  BuildContext context,
+  AppStore store, {
+  required String url,
+  required String title,
+}) async {
   // 先确保随包 CA 证书已释放；提取失败也继续，交给播放内核的系统默认证书。
   final caFile = await ensureStreamCaBundle();
   if (!context.mounted) return;
@@ -37,8 +54,8 @@ Future<void> openNetworkStream(BuildContext context, AppStore store) async {
     MaterialPageRoute<void>(
       builder: (_) => PlayerScreen.network(
         store: store,
-        url: request.url,
-        title: request.title,
+        url: url,
+        title: title,
         caFile: caFile,
       ),
     ),
@@ -104,15 +121,11 @@ class _StreamUrlDialogState extends State<StreamUrlDialog> {
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
-      backgroundColor: PavlColors.surface,
-      titlePadding: const EdgeInsets.fromLTRB(20, 18, 16, 8),
-      contentPadding: const EdgeInsets.fromLTRB(20, 4, 20, 8),
-      actionsPadding: const EdgeInsets.fromLTRB(16, 0, 16, 14),
       title: const Row(
         children: [
-          Icon(Icons.link, size: 20, color: PavlColors.accent),
-          SizedBox(width: 10),
-          Text('播放网络地址', style: TextStyle(fontSize: 17)),
+          Icon(Icons.link, size: 18, color: PavlColors.accent),
+          SizedBox(width: 9),
+          Text('播放网络地址', style: PavlText.title2),
         ],
       ),
       content: ConstrainedBox(
@@ -123,7 +136,7 @@ class _StreamUrlDialogState extends State<StreamUrlDialog> {
           children: [
             const Text(
               '粘贴视频或直播流地址，由播放器直接解码，不需要连接 PAVL 服务端。',
-              style: TextStyle(fontSize: 12, color: PavlColors.textDim),
+              style: TextStyle(fontSize: 12.5, color: PavlColors.textDim, height: 1.45),
             ),
             const SizedBox(height: 12),
             TextField(
@@ -136,13 +149,9 @@ class _StreamUrlDialogState extends State<StreamUrlDialog> {
               onChanged: (_) {
                 if (_error != null) setState(() => _error = null);
               },
-              style: const TextStyle(fontSize: 13),
+              style: PavlText.body.copyWith(fontSize: 13.5),
               decoration: InputDecoration(
                 hintText: 'https://example.com/live/stream.m3u8',
-                hintStyle: const TextStyle(
-                  fontSize: 13,
-                  color: PavlColors.textDim,
-                ),
                 errorText: _error,
                 errorMaxLines: 3,
                 isDense: true,
@@ -152,7 +161,6 @@ class _StreamUrlDialogState extends State<StreamUrlDialog> {
                   icon: const Icon(Icons.content_paste, size: 17),
                   onPressed: _paste,
                 ),
-                border: const OutlineInputBorder(),
               ),
             ),
             const SizedBox(height: 10),
@@ -160,7 +168,7 @@ class _StreamUrlDialogState extends State<StreamUrlDialog> {
               '支持 HTTP(S) 的 HLS（m3u8）、DASH、FLV、MP4、MKV、WebM，'
               '以及 RTMP(S)、RTSP(S)。有些地址需要登录或特定请求头，'
               '这类地址可能无法直接播放。',
-              style: TextStyle(fontSize: 11, color: PavlColors.textDim, height: 1.5),
+              style: TextStyle(fontSize: 11.5, color: PavlColors.textDim, height: 1.5),
             ),
           ],
         ),

@@ -158,6 +158,13 @@ class BrowseSubtitle {
         size: (json['size'] as num?)?.toInt() ?? 0,
         matched: json['unmatched'] != true,
       );
+
+  Map<String, Object?> toJson() => {
+        'name': name,
+        'path': path,
+        'size': size,
+        if (!matched) 'unmatched': true,
+      };
 }
 
 /// 浏览列表中的一项。
@@ -197,6 +204,17 @@ class BrowseEntry {
             if (item is Map<String, Object?>) BrowseSubtitle.fromJson(item),
         ],
       );
+
+  Map<String, Object?> toJson() => {
+        'name': name,
+        'path': path,
+        'isDir': isDir,
+        'size': size,
+        'mtime': mtime,
+        'kind': kind,
+        'children': children,
+        'subtitles': subtitles.map((e) => e.toJson()).toList(),
+      };
 }
 
 /// 片库里的一个条目（与 [BrowseEntry] 的区别是不含目录信息）。
