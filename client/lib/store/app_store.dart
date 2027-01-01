@@ -10,13 +10,13 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 
 import '../api/pavl_client.dart';
-import '../player/stream_url.dart' show streamTitleFromUrl;
+import '../player/stream_url.dart' show streamTitleFromValue;
 
 // 偏好的进出都要经过协议层和服务端，模型统一放在那里。这里再导出一次，
 // 免得所有用到 [TrackPreference] 的界面文件都要多写一行 import。
 export '../api/pavl_client.dart' show TrackPreference;
 
-/// 保存下来的播放连接（互联网流地址）。
+/// 保存下来的播放连接（互联网流地址或本地文件/文件夹路径）。
 ///
 /// 只存标题、地址和最近打开时间，不保存播放进度：网络流由客户端直接解码，
 /// 不经过 PAVL 服务端。
@@ -45,13 +45,9 @@ class StreamSource {
   static StreamSource fromJson(Map<String, Object?> json) {
     final url = json['url'] as String? ?? '';
     final title = json['title'] as String?;
-    final parsed = Uri.tryParse(url);
     return StreamSource(
       id: json['id'] as String? ?? '',
-      title: title ??
-          (parsed == null || parsed.host.isEmpty
-              ? '网络流'
-              : streamTitleFromUrl(parsed)),
+      title: title ?? (url.isEmpty ? '网络流' : streamTitleFromValue(url)),
       url: url,
       lastOpenedAt: (json['lastOpenedAt'] as num?)?.toInt() ?? 0,
     );

@@ -16,6 +16,16 @@ import 'scrape/settings.dart';
 /// 便携版数据目录名，与客户端保持一致。
 const String portableDirName = 'PAVL-data';
 
+/// 服务端默认 HTTP 端口。
+///
+/// 端口不是写死的：`config.json` 的 `port` 字段保存实际值，托盘菜单
+/// 「修改端口…」与命令行 `--port` 都可以改。默认值只在首次生成配置或
+/// 配置里的值非法时使用。
+const int defaultServerPort = 8765;
+
+/// 端口是否在合法范围内（配置允许 0 表示由系统分配临时端口）。
+bool isValidServerPort(int port) => port >= 0 && port <= 65535;
+
 /// 服务端数据的存放形态。
 ///
 /// 判定的是「程序目录能不能写」，而不是「有没有安装程序」：本项目的服务端
@@ -192,7 +202,7 @@ class RootDir {
 /// 服务端配置。
 class ServerConfig {
   ServerConfig({
-    this.port = 8765,
+    this.port = defaultServerPort,
     this.serverName = 'PAVL',
     this.pin = '',
     this.serverId = '',
@@ -262,8 +272,9 @@ class ServerConfig {
         if (root != null) roots.add(root);
       }
     }
+    final port = _asInt(json['port'], defaultServerPort);
     return ServerConfig(
-      port: _asInt(json['port'], 8765),
+      port: isValidServerPort(port) ? port : defaultServerPort,
       serverName: _asString(json['serverName'], 'PAVL'),
       pin: _asString(json['pin'], ''),
       serverId: _asString(json['serverId'], ''),

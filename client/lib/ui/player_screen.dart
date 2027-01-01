@@ -20,6 +20,7 @@ import 'package:window_manager/window_manager.dart';
 import '../api/pavl_client.dart';
 import '../app.dart';
 import '../player/folder_playlist.dart';
+import '../player/local_media.dart';
 import '../player/hdr_native_surface.dart';
 import '../player/playback_controller.dart';
 import '../store/app_store.dart';
@@ -38,7 +39,8 @@ class PlayerScreen extends StatefulWidget {
     required this.path,
     required this.fallbackTitle,
   })  : networkUrl = null,
-        networkCaFile = null;
+        networkCaFile = null,
+        localPath = null;
 
   /// 直接播放用户输入的互联网流地址。
   const PlayerScreen.network({
@@ -51,7 +53,21 @@ class PlayerScreen extends StatefulWidget {
         path = '',
         fallbackTitle = title,
         networkUrl = url,
-        networkCaFile = caFile;
+        networkCaFile = caFile,
+        localPath = null;
+
+  /// 直接播放本机文件（不经过 PAVL 服务端，不记进度）。
+  const PlayerScreen.local({
+    super.key,
+    required this.store,
+    required String path,
+    required String title,
+  })  : client = null,
+        path = '',
+        fallbackTitle = title,
+        networkUrl = null,
+        networkCaFile = null,
+        localPath = path;
 
   final AppStore store;
   final PavlClient? client;
@@ -65,6 +81,9 @@ class PlayerScreen extends StatefulWidget {
 
   /// 随包 CA 证书的本地路径，交给 mpv 做 HTTPS 校验。
   final String? networkCaFile;
+
+  /// 非空表示本地文件播放：值为初始视频的本地路径。
+  final String? localPath;
 
   @override
   State<PlayerScreen> createState() => _PlayerScreenState();
@@ -106,7 +125,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
   @override
   void initState() {
     super.initState();
-    _path = widget.networkUrl ?? widget.path;
+    _path = widget.localPath ?? widget.networkUrl ?? widget.path;
     _playlistReady = _loadPlaylist();
     _load();
   }
@@ -151,6 +170,20 @@ class _PlayerScreenState extends State<PlayerScreen> {
 
   /// 列当前目录，找出同目录的所有视频。
   Future<void> _loadPlaylist() async {
+    // 本地文件：同目录视频组成播放列表，上一个/下一个与播完连播照常可用。
+    if (widget.localPath != null) {
+      try {
+        final playlist = buildLocalPlaylist(_path);
+        if (!mounted) return;
+        setState(() => _playlist = playlist);
+      } catch (_) {
+        if (!mounted) return;
+        setState(() {
+          _playlist = FolderPlaylist.single(_path, name: localFileName(_path));
+        });
+      }
+      return;
+    }
     // 网络流没有同目录播放列表：不显示上一个 / 下一个，播完退回来源页。
     if (widget.networkUrl != null) return;
     final client = widget.client;
@@ -184,7 +217,16 @@ class _PlayerScreenState extends State<PlayerScreen> {
     try {
       final MediaDetail? detail;
       final PlaybackController controller;
-      if (networkUrl != null) {
+      if (widget.localPath != null) {
+        // 本地文件：file:// URI 交给 libmpv 直接读盘；不经过服务端。
+        detail = null;
+        final filePath = _path;
+        controller = PlaybackController.network(
+          store: widget.store,
+          url: Uri.file(filePath).toString(),
+          title: _playlist.nameOf(filePath) ?? widget.fallbackTitle,
+        );
+      } else if (networkUrl != null) {
         detail = null;
         controller = PlaybackController.network(
           store: widget.store,

@@ -89,26 +89,55 @@ class PavlServer {
       config.port = http.port;
     }
 
-    if (config.enableDiscovery) {
-      final discovery = DiscoveryService(
-        port: config.discoveryPort,
-        httpPort: http.port,
-        serverName: config.serverName,
-        serverId: serverId,
-        version: pavlVersion,
-        requiresPairing: config.pin.isNotEmpty,
-        // 跟 /info 里那个字段同义。广播里也带上，客户端才能在选择服务器时
-        // 就知道该把播放偏好写到哪一侧。
-        storage: storageMode.wireName,
-      );
-      final ok = await discovery.start();
-      if (ok) _discovery = discovery;
-    }
+    await _startDiscovery(http.port);
 
     // 后台预热全库索引，不阻塞启动。
     unawaited(library.refreshAll().catchError((_) => <MediaEntry>[]));
 
     http.listen(_handleRequest, onError: (Object _) {});
+  }
+
+  /// 在 UDP 发现端口上广播当前的 HTTP 端口（广播里的 `port` 是 HTTP 端口）。
+  Future<void> _startDiscovery(int httpPort) async {
+    if (!config.enableDiscovery) return;
+    final discovery = DiscoveryService(
+      port: config.discoveryPort,
+      httpPort: httpPort,
+      serverName: config.serverName,
+      serverId: serverId,
+      version: pavlVersion,
+      requiresPairing: config.pin.isNotEmpty,
+      // 跟 /info 里那个字段同义。广播里也带上，客户端才能在选择服务器时
+      // 就知道该把播放偏好写到哪一侧。
+      storage: storageMode.wireName,
+    );
+    final ok = await discovery.start();
+    if (ok) _discovery = discovery;
+  }
+
+  /// 换一个 HTTP 监听端口。
+  ///
+  /// 先在新端口上试绑：绑不上（被占用、无权限）直接抛 [SocketException]，
+  /// 原端口继续服务，什么都没变。绑上之后才停掉旧的 UDP 发现与 HTTP 监听，
+  /// 切到新端口，再按新端口重新开始发现广播。调用方负责把新端口写回配置。
+  Future<void> changePort(int newPort) async {
+    final current = _http;
+    if (current == null) {
+      throw StateError('服务尚未启动');
+    }
+    if (newPort == current.port) return;
+    final address = config.bindAddress == '0.0.0.0'
+        ? InternetAddress.anyIPv4
+        : InternetAddress.tryParse(config.bindAddress) ??
+            InternetAddress.anyIPv4;
+    final next = await HttpServer.bind(address, newPort, shared: false);
+    _discovery?.stop();
+    _discovery = null;
+    _http = next;
+    config.port = next.port;
+    next.listen(_handleRequest, onError: (Object _) {});
+    await _startDiscovery(next.port);
+    await current.close(force: true);
   }
 
   /// 停止服务。

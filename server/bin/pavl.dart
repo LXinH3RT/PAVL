@@ -160,10 +160,11 @@ Future<void> main(List<String> args) async {
       tooltip: '${config.serverName} · ${config.pin}',
       onMenu: () => [
         TrayMenuItem.info('${config.serverName}  ·  ${config.roots.length} 个目录'),
-        TrayMenuItem.info('地址  $home'),
+        TrayMenuItem.info('地址  http://$address:${server.port}'),
         TrayMenuItem.info('PIN   ${config.pin}'),
         TrayMenuItem.separator(),
         TrayMenuItem(TrayCommand.openDataDir, '打开数据目录'),
+        TrayMenuItem(TrayCommand.setPort, '修改端口…（当前 ${server.port}）'),
         TrayMenuItem.separator(),
         ..._rootMenuItems(config),
         TrayMenuItem(TrayCommand.addRoot, '添加共享目录…'),
@@ -179,7 +180,7 @@ Future<void> main(List<String> args) async {
         // PIN 可能被改过，菜单里显示的那行要跟着变。
         tray?.refresh();
       },
-      onDoubleClick: () => _openUrl(home),
+      onDoubleClick: () => _openUrl('http://$address:${server.port}'),
       onClosed: () => _shutdown?.call(),
     );
 
@@ -240,6 +241,8 @@ Future<void> _handleTrayCommand(
   switch (id) {
     case TrayCommand.openDataDir:
       await _openUrl(store.file.parent.path);
+    case TrayCommand.setPort:
+      await _changePort(config, store, server);
     case TrayCommand.addRoot:
       await _pickAndAddRoot(config, store, server);
     case TrayCommand.changeRoots:
@@ -321,6 +324,74 @@ Future<void> _showMessageAsync(
   } on Object {
     // 提示框弹不出来不影响主流程。
   }
+}
+
+/// 弹文本输入框（同样放到独立 isolate，避免阻塞 HTTP 服务）。
+Future<String?> _askTextAsync({
+  required String title,
+  required String prompt,
+  String initial = '',
+}) async {
+  try {
+    return await Isolate.run(
+      () => askText(title: title, prompt: prompt, initial: initial),
+    );
+  } on Object {
+    return askText(title: title, prompt: prompt, initial: initial);
+  }
+}
+
+/// 修改 HTTP 端口：校验输入 → 在服务端试绑新端口并切换 → 写回配置。
+///
+/// 新端口绑定失败时保留原端口并提示原因，不会让服务中断。
+Future<void> _changePort(
+  ServerConfig config,
+  ConfigStore store,
+  pavl.PavlServer server,
+) async {
+  final input = await _askTextAsync(
+    title: 'PAVL 端口设置',
+    prompt: '当前端口：${server.port}\n请输入新的 HTTP 端口（1–65535，默认 $defaultServerPort）：',
+    initial: '${server.port}',
+  );
+  if (input == null) return;
+  final port = int.tryParse(input.trim());
+  if (port == null || port < 1 || port > 65535) {
+    await _showMessageAsync(
+      '端口需要是 1 到 65535 之间的整数。',
+      caption: 'PAVL 端口设置',
+      isError: true,
+    );
+    return;
+  }
+  if (port == server.port) return;
+  try {
+    await server.changePort(port);
+  } on SocketException catch (error) {
+    await _showMessageAsync(
+      '端口 $port 无法使用（可能被其它程序占用，或没有权限）。\n\n'
+      '$error\n\n仍在使用原端口 ${server.port}。',
+      caption: 'PAVL 端口设置',
+      isError: true,
+    );
+    return;
+  } on Object catch (error) {
+    await _showMessageAsync(
+      '切换端口失败：$error\n\n仍在使用原端口 ${server.port}。',
+      caption: 'PAVL 端口设置',
+      isError: true,
+    );
+    return;
+  }
+  await store.save(config);
+  final address = await _localAddress();
+  await _showMessageAsync(
+    '端口已改为 $port。\n\n'
+    '新地址：http://$address:$port\n\n'
+    '局域网里的客户端会自动发现新端口；如果之前手动添加过这个服务器，'
+    '请把地址里的端口改成 $port。',
+    caption: 'PAVL 端口设置',
+  );
 }
 
 /// 弹一是/否确认框。同样放到独立 isolate，避免卡住 HTTP 服务。
@@ -546,7 +617,11 @@ _Options? _parseArgs(List<String> args) {
       case '--port':
         if (i + 1 >= args.length) return null;
         options.port = int.tryParse(args[++i]);
-        if (options.port == null) return null;
+        if (options.port == null ||
+            options.port! < 1 ||
+            options.port! > 65535) {
+          return null;
+        }
       case '--name':
         if (i + 1 >= args.length) return null;
         options.name = args[++i];
@@ -570,7 +645,8 @@ void _printUsage() {
   stdout.writeln('用法: pavl [选项]');
   stdout.writeln('');
   stdout.writeln('  --root <路径>      追加媒体根目录，可重复');
-  stdout.writeln('  --port <端口>      覆盖 HTTP 端口，默认 8765');
+  stdout.writeln('  --port <端口>      覆盖 HTTP 端口（1–65535），默认 8765；'
+      '也可在托盘菜单「修改端口…」里改');
   stdout.writeln('  --name <名称>      覆盖局域网显示名');
   stdout.writeln('  --pin <PIN>        覆盖配对 PIN');
   stdout.writeln('  --reset-pin        重新生成 PIN');

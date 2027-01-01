@@ -513,12 +513,17 @@ class PlaybackController {
 
     if (isNetworkStream) {
       final uri = Uri.tryParse(networkUrl!);
+      final address = uri == null
+          ? '(地址无效)'
+          : (uri.scheme.toLowerCase() == 'file'
+              ? uri.toFilePath()
+              : redactStreamUrl(uri));
       logLine(
         'play',
-        '打开网络流 ${uri == null ? '(地址无效)' : redactStreamUrl(uri)}'
+        '${uri?.scheme.toLowerCase() == 'file' ? '打开本地文件' : '打开网络流'} $address'
             '（${networkTitle ?? ''}）',
       );
-      // 互联网流没有 PAVL 服务端进度可报，不启动上报定时器。
+      // 网络流/本地文件没有 PAVL 服务端进度可报，不启动上报定时器。
       return;
     }
     logLine('play', '打开 ${mediaDetail!.path}（${mediaDetail!.title}）');
@@ -534,7 +539,12 @@ class PlaybackController {
     final Uri uri;
     if (isNetworkStream) {
       uri = Uri.parse(networkUrl!);
-      logLine('play', '拉流 ${redactStreamUrl(uri)}（互联网流）');
+      logLine(
+        'play',
+        uri.scheme.toLowerCase() == 'file'
+            ? '打开本地文件 ${uri.toFilePath()}'
+            : '拉流 ${redactStreamUrl(uri)}（互联网流）',
+      );
     } else {
       uri = client!.streamUri(mediaDetail!.path);
       logLine('play', '拉流 ${redactUri(uri)} 起点=$startAt');

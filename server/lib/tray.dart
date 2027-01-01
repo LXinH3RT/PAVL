@@ -31,6 +31,7 @@ abstract final class TrayCommand {
   static const int addRoot = 1005;
   static const int changeRoots = 1006;
   static const int checkUpdate = 1007;
+  static const int setPort = 1008;
   static const int exit = 1099;
 
   /// 移除某个共享目录的命令号起点。

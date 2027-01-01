@@ -46,14 +46,14 @@ Which formats play is a property of the client, not of the server.
 | **Scraping** | Optional. When on, the server looks titles up on Douban, IMDb and Bilibili for a poster, year, rating and synopsis, and the library's folder rows show the poster; a show is fetched once and its episodes share the result |
 | **Playback** | Play-pause, ±10 s, scrubbing, 0.5x–2.0x speed, volume, fullscreen; previous / next buttons when the folder holds several videos, and the next one starts automatically when a video ends (the last one returns to the list); the display is kept awake while playing and released on pause or exit |
 | **HDR** | On Windows: HDR10, HLG and Dolby Vision (Profile 5 and 8.1 verified); when Windows HDR is enabled for the display, the picture goes straight to an HDR10 native D3D11 swapchain (bypassing Flutter's 8-bit texture), otherwise it is tone-mapped to SDR with bt.2390, perceptual gamut mapping and BT.709 / sRGB / 203 nit. SDR sources are left as they were. The bundled macOS core is older and only recognizes HDR10 / HLG; see Known limitations |
-| **Network streams** | Add a stream URL under Settings → Sources and it is listed on Home; the link buttons on Browse and Library still paste a one-off address to play directly (HTTP(S) HLS / DASH / FLV / MP4 / MKV / WebM, plus RTMP(S) and RTSP(S)). It bypasses the PAVL server, needs no pairing and is not written to library progress; HTTPS verifies against the bundled CA roots. Verified on both Windows and macOS |
+| **Network streams / local files** | Add a stream URL or a local file / folder path (e.g. `D:\Videos\sample.mp4`; a folder plays its videos in filename order) under Settings → Sources and it is listed on Home; the link buttons on Browse and Library still paste a one-off address or local path to play directly (HTTP(S) HLS / DASH / FLV / MP4 / MKV / WebM, plus RTMP(S) and RTSP(S)). It bypasses the PAVL server, needs no pairing and is not written to library progress; HTTPS verifies against the bundled CA roots. Verified on both Windows and macOS |
 | **Track selection** | Audio and subtitle tracks listed separately; the choice is remembered per file and restored on reopen. When a track id changes (another episode, a remux, a re-encode) it falls back to the same language or title |
 | **Subtitles** | Embedded tracks plus sidecar files in the same folder, matched by base name and episode number first and by similarity as a fallback; ASS styling renders as authored |
 | **Progress** | Two modes: this device only, or synced across devices so you can continue on another machine; the list shows progress and percentage |
 | **Resume** | Reopening a file offers the previous position: start over or continue; from 90% on a file counts as watched, so no prompt and no entry in recently played |
 | **Settings** | A dedicated page with three sections down the left: playback, sources, about. The rail moves to the top when the window narrows; servers and stream connections are added and removed directly in Sources, and the scraping switches sit in the lower half of Playback |
 | **Portable** | Both the server and the Windows client keep data, logs and temporary files in a `PAVL-data/` folder next to the executable, so copying the folder is enough. If the server ends up in a read-only location it falls back to `%APPDATA%\PAVL` |
-| **Tray** | The server lives in the notification area; right-click to add or change shared folders, stop sharing one of them, and to read the address and PIN. Changes take effect immediately without a restart |
+| **Tray** | The server lives in the notification area; right-click to add or change shared folders, stop sharing one of them, read the address and PIN, or change the HTTP port (default 8765, 1–65535; the new port is test-bound first and the switch updates the UDP discovery beacon and config, keeping the old port if binding fails). Folder changes take effect immediately without a restart; a port change rebinds the listener right away |
 | **Updates** | The client version row in Settings → About and the version entry in the server tray menu can both be clicked to check the latest GitHub release; the download is applied in place and a restart picks it up, keeping pairing, progress and the library index |
 | **Diagnostics** | Playback failures report a reason and the log location; sensitive fields such as tokens are redacted |
 
@@ -75,7 +75,7 @@ Which formats play is a property of the client, not of the server.
 2. On first run it asks for a folder to share; you can also pass one:
    `pavl.exe --root "D:\Videos"`.
 3. If Windows shows a firewall prompt, allow access.
-4. Right-click the tray icon to see the server address and the current PIN.
+4. Right-click the tray icon to see the server address and the current PIN; 「修改端口…」 (Change port…) lets you change the HTTP port (default 8765; `pavl.exe --port <port>` works too). Clients discover the new port automatically; devices that added this server manually need their port updated.
 
 **Client** (the machine watching)
 
@@ -149,6 +149,11 @@ Mozilla CA bundle (curl.se `cacert.pem`), extracted to app data on first use and
 advances, or video parameters appear, instead of waiting for a duration. Verified on both
 Windows and macOS; on macOS HTTPS uses the system trust store and the bundled CA is available
 as well.
+
+Saved connections also accept local paths: Windows drive paths (`D:\Videos\sample.mp4`), UNC
+paths, POSIX absolute paths, `~/...` and `file://` URIs. The path is handed to libmpv to read
+directly, without the server. A folder plays its videos sorted by filename (previous / next and
+auto-advance within that folder work as usual); subdirectories are not scanned recursively.
 
 A few deliberate trade-offs:
 

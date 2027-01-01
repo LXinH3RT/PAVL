@@ -31,9 +31,8 @@ void main() {
       }
     });
 
-    test('拒绝本地文件协议与其它未支持协议', () {
+    test('拒绝其它未支持协议（file:// 已按本地路径支持，见下组）', () {
       for (final input in [
-        'file:///C:/Windows/win.ini',
         'ftp://example.com/a.mp4',
         'javascript:alert(1)',
         'smb://server/share/a.mp4',
@@ -52,6 +51,62 @@ void main() {
       expect(parseStreamUrl('https://example.com/\n').isValid, isTrue);
       expect(parseStreamUrl('https://').error, contains('主机名'));
       expect(parseStreamUrl('rtmp://').error, contains('主机名'));
+    });
+  });
+
+  group('本地路径', () {
+    test('接受 Windows 盘符路径、UNC、POSIX 绝对路径与带空格的路径', () {
+      final win = parseStreamUrl('D:\\workspace\\PAVL');
+      expect(win.isValid, isTrue);
+      expect(win.isLocal, isTrue);
+      expect(win.localPath, 'D:\\workspace\\PAVL');
+      expect(win.value, 'D:\\workspace\\PAVL');
+      expect(win.uri!.scheme, 'file');
+
+      final forward = parseStreamUrl('D:/videos/示例 电影.mp4');
+      expect(forward.isLocal, isTrue);
+      expect(forward.localPath, 'D:/videos/示例 电影.mp4');
+
+      final unc = parseStreamUrl('\\\\server\\share\\movie.mkv');
+      expect(unc.isLocal, isTrue);
+
+      final posix = parseStreamUrl('/home/me/videos/a.mp4');
+      expect(posix.isLocal, isTrue);
+      expect(posix.uri!.scheme, 'file');
+    });
+
+    test('去掉首尾空白与成对引号（资源管理器复制文件地址）', () {
+      final r = parseStreamUrl('  "D:\\workspace\\PAVL"  ');
+      expect(r.isLocal, isTrue);
+      expect(r.localPath, 'D:\\workspace\\PAVL');
+    });
+
+    test('file:// URI 解析成本地路径', () {
+      final r = parseStreamUrl('file:///D:/workspace/PAVL');
+      expect(r.isLocal, isTrue);
+      expect(r.localPath, 'D:\\workspace\\PAVL');
+    });
+
+    test('本地路径标题取最后一段', () {
+      expect(streamTitleFromValue('D:\\workspace\\PAVL'), 'PAVL');
+      expect(streamTitleFromValue('D:\\videos\\示例 电影.mp4'), '示例 电影.mp4');
+      expect(streamTitleFromValue('/home/me/videos/'), 'videos');
+      expect(streamTitleFromValue('D:\\workspace\\PAVL\\'), 'PAVL');
+    });
+
+    test('本地路径不允许换行', () {
+      expect(parseStreamUrl('D:\\videos\\a\nb.mp4').isValid, isFalse);
+    });
+
+    test('规范化值用于去重：URL 与本地路径各按自身形式', () {
+      expect(
+        canonicalStreamTarget('  https://example.com/a.mp4 '),
+        'https://example.com/a.mp4',
+      );
+      expect(
+        canonicalStreamTarget(' D:\\workspace\\PAVL '),
+        'D:\\workspace\\PAVL',
+      );
     });
   });
 

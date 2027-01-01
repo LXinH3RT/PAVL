@@ -2,7 +2,7 @@
 ///
 /// 上半部分两段表单：
 ///   - 服务器：地址、端口、PIN 三个输入框和「连接」按钮；
-///   - 播放连接：流媒体地址输入框和「添加」按钮。
+///   - 播放连接：流媒体地址或本地文件/文件夹路径输入框和「添加」按钮。
 /// 下半部分列出已保存的服务器与播放连接，供删除。首页不显示服务器行，
 /// 服务器的删除统一在这里做。
 library;
@@ -13,6 +13,7 @@ import 'package:flutter/services.dart';
 import '../api/discovery.dart';
 import '../api/pavl_client.dart';
 import '../app.dart';
+import '../player/local_media.dart';
 import '../player/stream_url.dart';
 import '../store/app_store.dart';
 import '../util/app_log.dart';
@@ -174,7 +175,7 @@ class _SourcesSettingsPaneState extends State<SourcesSettingsPane> {
                   textInputAction: TextInputAction.done,
                   style: PavlText.body.copyWith(fontSize: 13.5),
                   decoration: pavlInputDecoration(
-                    hintText: 'https://example.com/live/stream.m3u8',
+                    hintText: 'https://example.com/live/stream.m3u8 或 D:\\视频\\示例.mp4',
                     prefixIcon: const Icon(Icons.public, size: 17),
                     suffixIcon: IconButton(
                       tooltip: '粘贴',
@@ -195,7 +196,9 @@ class _SourcesSettingsPaneState extends State<SourcesSettingsPane> {
                   children: [
                     Expanded(
                       child: Text(
-                        '支持 HTTP(S)、RTMP(S)、RTSP(S)；添加后显示在首页，播放时再连接。',
+                        '支持 HTTP(S)、RTMP(S)、RTSP(S) 网络地址，'
+                        '以及本机文件/文件夹路径（如 D:\\视频\\示例.mp4；'
+                        '文件夹按文件名顺序播放其中的视频）。',
                         style: PavlText.footnote.copyWith(
                           color: PavlColors.textDim,
                         ),
@@ -408,10 +411,21 @@ class _SourcesSettingsPaneState extends State<SourcesSettingsPane> {
       setState(() => _urlError = result.error);
       return;
     }
-    final uri = result.uri!;
-    final url = uri.toString();
-    final title = streamTitleFromUrl(uri);
-    if (widget.store.streams.any((e) => e.url == url)) {
+    if (result.isLocal) {
+      // 本地路径：添加时就确认文件/文件夹存在、文件夹里确实有视频。
+      final target = resolveLocalPlayTarget(result.localPath!);
+      if (!target.isValid) {
+        setState(() => _urlError = target.error);
+        return;
+      }
+    }
+    final url = result.value;
+    final title = result.isLocal
+        ? streamTitleFromValue(url)
+        : streamTitleFromUrl(result.uri!);
+    final canonical = canonicalStreamTarget(url);
+    if (widget.store.streams
+        .any((e) => canonicalStreamTarget(e.url) == canonical)) {
       setState(() => _urlError = '这个播放地址已经添加过了');
       return;
     }
