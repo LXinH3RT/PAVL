@@ -38,7 +38,7 @@ Which formats play is a property of the client, not of the server.
 | | |
 |-|-|
 | **Discovery** | UDP broadcast discovery on the LAN; remembers the last address and connects directly first; manual IP entry as a fallback |
-| **Pairing** | One-time 6-digit PIN, exchanged for a 32-byte token; later connections are automatic. Paired devices can be reviewed and revoked from the server |
+| **Pairing** | One-time 6-digit PIN, exchanged for a 32-byte token; later connections are automatic. The server's tray menu lists paired devices (name, platform, last activity) and can revoke one or all of them, effective immediately |
 | **Home** | Opens on one flat list of the folders and videos shared by every source, with no grouping and no source headers. The order is: folders then videos from online servers (servers by last opened), then stream connections by last opened (no online state shown), then each offline server's last cached listing, dimmed and marked with its source and “Offline”, where tapping an entry tries to reconnect |
 | **Browsing** | Drill down folder by folder with item counts and file sizes; breadcrumbs jump back to any level; folders with no media are hidden |
 | **Sorting** | Sorted on the server: folders first, numbers by value (`Episode 2` before `Episode 10`), letters case-insensitive, Chinese characters by pinyin. Size and modified time are also available |
@@ -75,7 +75,7 @@ Which formats play is a property of the client, not of the server.
 2. On first run it asks for a folder to share; you can also pass one:
    `pavl.exe --root "D:\Videos"`.
 3. If Windows shows a firewall prompt, allow access.
-4. Right-click the tray icon to see the server address and the current PIN; 「修改端口…」 (Change port…) lets you change the HTTP port (default 8765; `pavl.exe --port <port>` works too). Clients discover the new port automatically; devices that added this server manually need their port updated.
+4. Right-click the tray icon to see the server address and the current PIN, to review paired devices and revoke one (with a confirmation dialog) or all of them, and to change the HTTP port via 「修改端口…」 (default 8765; `pavl.exe --port <port>` works too). Clients discover the new port automatically; devices that added this server manually need their port updated.
 
 **Client** (the machine watching)
 
@@ -162,7 +162,8 @@ A few deliberate trade-offs:
 * **No transcoding.** Transcoding is the one part of this design that would burn CPU and make the
   interface slow. Leaving it out is what allows the server to be this small.
 * **The PIN is unrelated to system accounts.** A home setup does not need an account system; a one-time
-  PIN exchanged for a token is sufficient, and devices are revoked from the server menu.
+  PIN exchanged for a token is sufficient. Paired devices can be reviewed and revoked (one or all) from
+  the server's tray menu; a revoked device has to pair again with the PIN.
 * **The server does not parse video.** Duration and codec information is written back by a client when
   it opens a file, so files that were never played show their size only.
 

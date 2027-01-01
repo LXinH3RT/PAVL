@@ -53,6 +53,9 @@ class PavlServer {
   /// 刮削引擎。配置从 [ServerConfig.scrape] 来，改动会写回配置文件。
   final ScrapeEngine scrapeEngine;
 
+  /// 已配对设备变化（配对成功或吊销）时的通知，供托盘刷新菜单。
+  void Function()? onDevicesChanged;
+
   /// 服务器唯一标识，首次启动生成，用于多服务器区分。
   final String serverId;
 
@@ -383,6 +386,7 @@ class PavlServer {
           request, HttpStatus.forbidden, 'bad_pin', 'PIN 不正确');
       return;
     }
+    onDevicesChanged?.call();
     await _sendJson(request, HttpStatus.ok, {
       'token': device.token,
       'deviceId': device.id,
@@ -409,6 +413,7 @@ class PavlServer {
         return;
       }
       final ok = await auth.revoke(id);
+      if (ok) onDevicesChanged?.call();
       await _sendJson(request, ok ? HttpStatus.ok : HttpStatus.notFound, {
         'ok': ok,
       });

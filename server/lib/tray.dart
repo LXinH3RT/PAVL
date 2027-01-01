@@ -32,6 +32,7 @@ abstract final class TrayCommand {
   static const int changeRoots = 1006;
   static const int checkUpdate = 1007;
   static const int setPort = 1008;
+  static const int revokeAllDevices = 1009;
   static const int exit = 1099;
 
   /// 移除某个共享目录的命令号起点。
@@ -40,10 +41,21 @@ abstract final class TrayCommand {
   /// 重新调用 `onMenu`，所以号跟着当时的目录顺序走，不会错位。
   static const int removeRootBase = 2000;
 
+  /// 吊销某台已配对设备的命令号起点。
+  ///
+  /// 与共享目录一样按当前设备列表的顺序编号，每次弹出菜单都会重新生成。
+  static const int revokeDeviceBase = 3000;
+
   /// 把命令号翻译回目录下标，不是移除类命令时返回 null。
   static int? rootIndexFrom(int id) {
-    if (id < removeRootBase) return null;
+    if (id < removeRootBase || id >= revokeDeviceBase) return null;
     return id - removeRootBase;
+  }
+
+  /// 把命令号翻译回设备下标，不是吊销设备类命令时返回 null。
+  static int? deviceIndexFrom(int id) {
+    if (id < revokeDeviceBase) return null;
+    return id - revokeDeviceBase;
   }
 }
 
@@ -120,6 +132,10 @@ class TrayIcon {
           _onClosed?.call();
         case _msgDoubleClick:
           _onDoubleClick();
+        case _msgRequestMenu:
+          // 右键菜单弹出前先重建一次：设备列表与最后活动时间都可能变了。
+          _refresh();
+          _postMessage(_hwnd, _wmShowMenu, 0, 0);
         default:
           _onCommand(message);
       }
@@ -236,6 +252,7 @@ void detachConsole() {
 const int _msgReady = -1;
 const int _msgClosed = -3;
 const int _msgDoubleClick = -2;
+const int _msgRequestMenu = -5;
 
 const int _sharedCapacity = 8192;
 
@@ -247,6 +264,7 @@ const int _wmContextMenu = 0x007B;
 const int _wmRButtonUp = 0x0205;
 const int _wmLButtonDblClk = 0x0203;
 const int _wmAppRefresh = 0x8000 + 1;
+const int _wmShowMenu = 0x8000 + 2;
 const int _wmUserTray = 0x0400 + 1;
 
 const int _nifMessage = 0x1;
@@ -385,13 +403,18 @@ int _trayWndProc(
       return 0;
     case _wmUserTray:
       if (lParam == _wmRButtonUp || lParam == _wmContextMenu) {
-        _showMenu(hwnd, shared, reply);
+        // 不在托盘 isolate 里直接弹：先请主 isolate 把最新的菜单写进
+        // 共享缓冲区，再回到这里显示，避免菜单内容是上次刷新的旧数据。
+        reply.send(_msgRequestMenu);
         return 0;
       }
       if (lParam == _wmLButtonDblClk) {
         reply.send(_msgDoubleClick);
         return 0;
       }
+      return 0;
+    case _wmShowMenu:
+      _showMenu(hwnd, shared, reply);
       return 0;
     case _wmCommand:
       final id = wParam & 0xFFFF;

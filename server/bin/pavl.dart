@@ -149,6 +149,9 @@ Future<void> main(List<String> args) async {
     log: logLine,
   );
 
+  // 托盘菜单要同步列出已配对设备，先把 devices.json 读进内存。
+  await server.auth.listDevices();
+
   final address = await _localAddress();
   final home = 'http://$address:${server.port}';
 
@@ -162,6 +165,7 @@ Future<void> main(List<String> args) async {
         TrayMenuItem.info('${config.serverName}  ·  ${config.roots.length} 个目录'),
         TrayMenuItem.info('地址  http://$address:${server.port}'),
         TrayMenuItem.info('PIN   ${config.pin}'),
+        ..._deviceMenuItems(server),
         TrayMenuItem.separator(),
         TrayMenuItem(TrayCommand.openDataDir, '打开数据目录'),
         TrayMenuItem(TrayCommand.setPort, '修改端口…（当前 ${server.port}）'),
@@ -190,6 +194,11 @@ Future<void> main(List<String> args) async {
     } else {
       detachConsole();
     }
+  }
+
+  // 客户端配对成功或通过接口吊销设备时，让托盘菜单里的设备列表跟着更新。
+  if (tray != null) {
+    server.onDevicesChanged = () => tray?.refresh();
   }
 
   if (tray == null) {
@@ -243,6 +252,8 @@ Future<void> _handleTrayCommand(
       await _openUrl(store.file.parent.path);
     case TrayCommand.setPort:
       await _changePort(config, store, server);
+    case TrayCommand.revokeAllDevices:
+      await _revokeAllDevices(server);
     case TrayCommand.addRoot:
       await _pickAndAddRoot(config, store, server);
     case TrayCommand.changeRoots:
@@ -256,9 +267,134 @@ Future<void> _handleTrayCommand(
     case TrayCommand.exit:
       _shutdown?.call();
     default:
+      final deviceIndex = TrayCommand.deviceIndexFrom(id);
+      if (deviceIndex != null) {
+        await _revokeDeviceAt(deviceIndex, server);
+        return;
+      }
       final index = TrayCommand.rootIndexFrom(id);
       if (index != null) await _removeRootAt(index, config, store, server);
   }
+}
+
+/// 托盘菜单里的已配对设备区。
+///
+/// 每台一行，直接点就是吊销（会先弹确认框列出完整信息）；设备多时也
+/// 只占一行，避免把菜单撑得比屏幕还长。
+List<TrayMenuItem> _deviceMenuItems(pavl.PavlServer server) {
+  final devices = server.auth.loadedDevices;
+  if (devices.isEmpty) {
+    return const [TrayMenuItem.info('已配对设备：无（客户端配对后会出现在这里）')];
+  }
+  return [
+    TrayMenuItem.info('已配对设备（${devices.length} 台）'),
+    for (var i = 0; i < devices.length; i++)
+      TrayMenuItem(
+        TrayCommand.revokeDeviceBase + i,
+        '吊销：${_shortDeviceName(devices[i].name)}'
+            '（${_devicePlatformLabel(devices[i].platform)} · '
+            '${_shortTime(devices[i].lastSeenAt)}）',
+      ),
+    TrayMenuItem(TrayCommand.revokeAllDevices, '吊销全部已配对设备…'),
+  ];
+}
+
+/// 设备平台代码转成界面上的写法。
+String _devicePlatformLabel(String platform) {
+  switch (platform.toLowerCase()) {
+    case 'windows':
+      return 'Windows';
+    case 'macos':
+      return 'macOS';
+    case 'linux':
+      return 'Linux';
+    case 'android':
+      return 'Android';
+    case 'ios':
+      return 'iOS';
+    default:
+      return platform.isEmpty ? '未知平台' : platform;
+  }
+}
+
+String _twoDigits(int value) => value.toString().padLeft(2, '0');
+
+/// 菜单里的短时间（MM-dd HH:mm）。
+String _shortTime(int millis) {
+  if (millis <= 0) return '未知';
+  final d = DateTime.fromMillisecondsSinceEpoch(millis);
+  return '${_twoDigits(d.month)}-${_twoDigits(d.day)} '
+      '${_twoDigits(d.hour)}:${_twoDigits(d.minute)}';
+}
+
+/// 详情对话框里的完整时间（yyyy-MM-dd HH:mm）。
+String _fullTime(int millis) {
+  if (millis <= 0) return '未知';
+  final d = DateTime.fromMillisecondsSinceEpoch(millis);
+  return '${d.year}-${_twoDigits(d.month)}-${_twoDigits(d.day)} '
+      '${_twoDigits(d.hour)}:${_twoDigits(d.minute)}';
+}
+
+/// 菜单行里的设备名：太长就截断，避免菜单过宽。
+String _shortDeviceName(String name, {int max = 20}) {
+  final trimmed = name.trim();
+  if (trimmed.isEmpty) return '未命名设备';
+  if (trimmed.length <= max) return trimmed;
+  return '${trimmed.substring(0, max)}…';
+}
+
+/// 吊销一台已配对设备。
+///
+/// 先弹确认框展示名称、平台、配对时间与最后活动时间；确认后立刻从
+/// devices.json 移除令牌，该设备下一次请求就会收到 invalid_token。
+Future<void> _revokeDeviceAt(int index, pavl.PavlServer server) async {
+  final devices = server.auth.loadedDevices;
+  if (index < 0 || index >= devices.length) return;
+  final device = devices[index];
+  final ok = await _askConfirmAsync(
+    '确定要吊销这台已配对设备吗？\n\n'
+    '设备：${device.name}\n'
+    '平台：${_devicePlatformLabel(device.platform)}\n'
+    '配对时间：${_fullTime(device.pairedAt)}\n'
+    '最后活动：${_fullTime(device.lastSeenAt)}\n\n'
+    '吊销后这台设备会立刻退出登录，需要重新输入 PIN 才能连接。',
+    caption: 'PAVL 吊销已配对设备',
+    isWarning: true,
+  );
+  if (!ok) return;
+  final removed = await server.auth.revoke(device.id);
+  await _showMessageAsync(
+    removed
+        ? '已吊销设备：${device.name}\n\n这台设备需要重新输入 PIN 才能连接。'
+        : '这台设备已经不在已配对列表里了。',
+    caption: 'PAVL 吊销已配对设备',
+    isError: !removed,
+  );
+}
+
+/// 吊销全部已配对设备。
+Future<void> _revokeAllDevices(pavl.PavlServer server) async {
+  final devices = server.auth.loadedDevices;
+  if (devices.isEmpty) {
+    await _showMessageAsync(
+      '当前没有已配对设备。',
+      caption: 'PAVL 吊销已配对设备',
+    );
+    return;
+  }
+  final ok = await _askConfirmAsync(
+    '确定要吊销全部 ${devices.length} 台已配对设备吗？\n\n'
+    '${devices.map((d) => '· ${d.name}（${_devicePlatformLabel(d.platform)}）').join('\n')}\n\n'
+    '吊销后所有设备都需要重新输入 PIN 才能连接。',
+    caption: 'PAVL 吊销已配对设备',
+    isWarning: true,
+  );
+  if (!ok) return;
+  final count = await server.auth.revokeAll();
+  await _showMessageAsync(
+    '已吊销全部 $count 台已配对设备。\n\n客户端需要重新输入 PIN 才能连接。',
+    caption: 'PAVL 吊销已配对设备',
+  );
 }
 
 /// 每个已共享目录一行「停止共享」。

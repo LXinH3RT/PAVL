@@ -134,6 +134,13 @@ class AuthStore {
     return devices.map((d) => d.toJson()).toList();
   }
 
+  /// 内存里已加载的设备列表（同步读取）。
+  ///
+  /// 托盘菜单是同步生成的，不能等异步 IO；启动时先 await [listDevices]
+  /// 把列表读进内存，之后配对、吊销、更新最后活动时间都会直接改这份缓存。
+  List<PairedDevice> get loadedDevices =>
+      List.unmodifiable(_devices ?? const <PairedDevice>[]);
+
   /// 校验 PIN，成功则登记设备并返回令牌。
   ///
   /// 返回 null 表示 PIN 不匹配。
