@@ -14,6 +14,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../api/discovery.dart';
 import '../api/pavl_client.dart';
 import '../app.dart';
 import '../store/app_store.dart';
@@ -61,6 +62,8 @@ class SettingsScreen extends StatefulWidget {
     required this.store,
     this.connection,
     this.initialTab,
+    this.serverProbe,
+    this.authCheck,
   });
 
   final AppStore store;
@@ -74,6 +77,13 @@ class SettingsScreen extends StatefulWidget {
   /// 打开时落在哪一格，默认「播放」。
   final SettingsTab? initialTab;
 
+  /// 探测一台服务器是否存在（`/api/v1/info`）；默认 [probeHost]，测试可注入。
+  final Future<DiscoveredServer?> Function(String host, int port)? serverProbe;
+
+  /// 校验某台服务器的令牌是否仍有效；默认走 `PavlClient.checkAuthorization`，
+  /// 测试可注入。
+  final Future<bool> Function(ServerConnection server)? authCheck;
+
   @override
   State<SettingsScreen> createState() => _SettingsScreenState();
 }
@@ -83,9 +93,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
   late SettingsTab _tab = widget.initialTab ?? SettingsTab.playback;
 
-  /// 服务端版本。客户端存连接信息时只留了 id 与地址，版本没存，所以开这一
-  /// 页时问一次 `/info`。那是免鉴权接口，不必带令牌。
-  String? _serverVersion;
+  /// 每台已保存服务器的在线探测结果，键是 serverId。
+  final Map<String, _ServerProbe> _serverProbes = {};
+  int _serverProbeGeneration = 0;
 
   /// 服务端的刮削配置。拿不到就保持 null，界面上只留客户端的显示开关。
   ScrapeConfig? _scrape;
@@ -97,7 +107,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   @override
   void initState() {
     super.initState();
-    _loadServerVersion();
+    _refreshServerProbes();
     _loadScrapeConfig();
   }
 
@@ -106,6 +116,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     super.didUpdateWidget(old);
     if (widget.initialTab != null && widget.initialTab != old.initialTab) {
       _tab = widget.initialTab!;
+      if (_tab == SettingsTab.about) _refreshServerProbes();
     }
   }
 
@@ -115,25 +126,68 @@ class _SettingsScreenState extends State<SettingsScreen> {
     super.dispose();
   }
 
-  /// 问一次服务端版本。失败不提示，这一格显示「未知」就够了。
-  Future<void> _loadServerVersion() async {
-    final connection = widget.connection;
-    if (connection == null) return;
-    final client = PavlClient(
-      connection: connection,
-      deviceId: widget.store.deviceId,
-    );
-    try {
-      final info = await client.info();
-      final version = info['version'];
-      if (mounted && version is String) {
-        setState(() => _serverVersion = version);
-      }
-    } catch (error) {
-      logLine('ui', '读取服务端版本失败：$error');
-    } finally {
-      client.close();
+  /// 已配对的服务器（关于页只显示配对过的服务器）。
+  List<ServerConnection> get _pairedServers =>
+      widget.store.servers.where((server) => server.paired).toList(growable: false);
+
+  /// 逐台探测已配对服务器：在线状态、版本、存储形态与配对是否仍有效。
+  ///
+  /// `/api/v1/info` 是免鉴权接口，用来判断在线并拿版本与存储形态；再用带
+  /// 令牌的请求校验配对是否仍被服务端接受。多台并行探测，某台失败只影响
+  /// 它自己的状态。
+  Future<void> _refreshServerProbes() async {
+    final generation = ++_serverProbeGeneration;
+    final servers = _pairedServers;
+    if (mounted) {
+      setState(() {
+        for (final server in servers) {
+          _serverProbes[server.serverId] = const _ServerProbe();
+        }
+      });
     }
+    final probe = widget.serverProbe ?? probeHost;
+    await Future.wait(servers.map((server) async {
+      DiscoveredServer? probed;
+      try {
+        probed = await probe(server.host, server.port);
+      } catch (_) {
+        probed = null;
+      }
+      var status = _ServerStatus.offline;
+      if (probed != null) {
+        var authorized = true;
+        try {
+          final injected = widget.authCheck;
+          if (injected != null) {
+            authorized = await injected(server);
+          } else {
+            final client = PavlClient(
+              connection: server,
+              deviceId: widget.store.deviceId,
+            );
+            try {
+              authorized = await client.checkAuthorization();
+            } finally {
+              client.close();
+            }
+          }
+          status = authorized
+              ? _ServerStatus.online
+              : _ServerStatus.unauthorized;
+        } catch (_) {
+          // 能取到 /info 但鉴权请求失败：按离线处理。
+          status = _ServerStatus.offline;
+        }
+      }
+      if (!mounted || generation != _serverProbeGeneration) return;
+      setState(() {
+        _serverProbes[server.serverId] = _ServerProbe(
+          status: status,
+          version: probed?.version,
+          storage: probed?.storage,
+        );
+      });
+    }));
   }
 
   /// 设置项的改动统一走这里：先改内存再存盘，存盘失败要告诉用户。
@@ -220,6 +274,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
   void _select(SettingsTab tab) {
     setState(() => _tab = tab);
+    if (tab == SettingsTab.about) _refreshServerProbes();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted && _scroll.hasClients) _scroll.jumpTo(0);
     });
@@ -290,7 +345,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
   }
 
   List<Widget> _rowsFor(SettingsTab tab) {
-    final connection = widget.connection;
     switch (tab) {
       case SettingsTab.playback:
         return [
@@ -370,11 +424,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 value: appVersion,
                 onTap: () => showUpdateDialog(context),
               ),
-              _KvTile(
-                label: '服务端版本',
-                value: _serverVersionText,
-                infoText: connection == null ? null : '服务端更新在它自己的托盘菜单里。',
-              ),
               _LinkTile(
                 title: '许可',
                 onTap: _showLicense,
@@ -391,26 +440,28 @@ class _SettingsScreenState extends State<SettingsScreen> {
               _KvTile(label: '平台', value: platformLabel),
             ],
           ),
-          const PavlSectionHeader('服务器'),
-          PavlGroup(
-            dividerIndent: 16,
-            children: [
-              if (connection == null)
-                const _KvTile(label: '状态', value: '未连接')
-              else ...[
-                _KvTile(label: '名称', value: connection.name),
-                _KvTile(
-                  label: '地址',
-                  value: '${connection.host}:${connection.port}',
-                ),
-                _KvTile(
-                  label: '状态',
-                  value: connection.paired ? '已配对' : '未配对',
-                ),
-                _KvTile(label: '存储形态', value: _storageLabel),
-              ],
-            ],
+          const PavlSectionHeader(
+            '服务器',
+            infoText: '只列出已配对的服务器；状态与版本在打开本页时逐台探测。'
+                '绿点：在线且配对有效；红点：在线但配对已失效，需要重新配对；'
+                '灰点：离线或正在检测。服务端更新在各服务器自己的托盘菜单里。',
           ),
+          if (_pairedServers.isEmpty)
+            PavlCard(
+              padding: const EdgeInsets.all(16),
+              child: Text(
+                '还没有已配对的服务器。在「播放源」里填写 PIN 配对后会显示在这里。',
+                style: PavlText.footnote.copyWith(color: PavlColors.textDim),
+              ),
+            )
+          else ...[
+            _serverSummary(),
+            for (final server in _pairedServers)
+              _ServerRow(
+                server: server,
+                probe: _serverProbes[server.serverId],
+              ),
+          ],
           const PavlSectionHeader('排查'),
           PavlCard(
             padding: const EdgeInsets.all(16),
@@ -457,12 +508,50 @@ class _SettingsScreenState extends State<SettingsScreen> {
     }
   }
 
-  /// 服务端版本。
-  String get _serverVersionText {
-    if (widget.connection == null) return '未连接';
-    final version = _serverVersion;
-    if (version == null || version.isEmpty) return '未知';
-    return version;
+  /// 服务器区的汇总：已配对几台、各状态数量，以及刷新按钮。
+  Widget _serverSummary() {
+    final servers = _pairedServers;
+    final loading = servers.any(
+      (server) =>
+          (_serverProbes[server.serverId]?.status ?? _ServerStatus.checking) ==
+              _ServerStatus.checking,
+    );
+    int countOf(_ServerStatus status) => servers
+        .where((server) => _serverProbes[server.serverId]?.status == status)
+        .length;
+    final online = countOf(_ServerStatus.online);
+    final unauthorized = countOf(_ServerStatus.unauthorized);
+    final offline = countOf(_ServerStatus.offline);
+    final summary = StringBuffer('已配对 ${servers.length} 台');
+    if (loading) {
+      summary.write(' · 正在检测…');
+    } else {
+      summary.write(' · $online 台在线');
+      if (unauthorized > 0) summary.write(' · $unauthorized 台配对已失效');
+      if (offline > 0) summary.write(' · $offline 台离线');
+    }
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(4, 0, 4, 6),
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(
+              summary.toString(),
+              style: PavlText.footnote.copyWith(color: PavlColors.textDim),
+            ),
+          ),
+          TextButton.icon(
+            onPressed: loading ? null : _refreshServerProbes,
+            style: TextButton.styleFrom(
+              minimumSize: const Size(0, 30),
+              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+            ),
+            icon: const Icon(Icons.refresh, size: 15),
+            label: const Text('刷新'),
+          ),
+        ],
+      ),
+    );
   }
 
   /// 服务端刮削那几行。
@@ -636,9 +725,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
       client.close();
     }
   }
-
-  String get _storageLabel =>
-      widget.connection?.serverStoresPrefs == true ? '安装版' : '便携版';
 
   /// 「配置存储位置」那一行的说明：只回答「跟着谁走」。
   ///
@@ -884,15 +970,11 @@ class _KvTile extends StatelessWidget {
     required this.label,
     required this.value,
     this.onTap,
-    this.infoText,
   });
 
   final String label;
   final String value;
   final VoidCallback? onTap;
-
-  /// 隐藏的说明：非空时行尾显示 ⓘ，点按弹出（不用于整行可点的行）。
-  final String? infoText;
 
   @override
   Widget build(BuildContext context) {
@@ -933,8 +1015,6 @@ class _KvTile extends StatelessWidget {
               ],
             ),
           ),
-          if (infoText != null)
-            PavlInfoButton(title: label, message: infoText!),
           if (onTap != null)
             const Padding(
               padding: EdgeInsets.only(left: 8, top: 2),
@@ -987,6 +1067,102 @@ class _LinkTile extends StatelessWidget {
             ],
           ),
         ),
+      ),
+    );
+  }
+}
+
+/// 一台已配对服务器的探测状态。
+enum _ServerStatus { checking, online, unauthorized, offline }
+
+/// 一台服务器的探测结果。
+class _ServerProbe {
+  const _ServerProbe({
+    this.status = _ServerStatus.checking,
+    this.version,
+    this.storage,
+  });
+
+  final _ServerStatus status;
+  final String? version;
+  final String? storage;
+}
+
+/// 「关于 → 服务器」里的一台已配对服务器：一行紧凑展示
+/// 状态点 + 名称 + 地址 + 存储形态 + 版本。
+class _ServerRow extends StatelessWidget {
+  const _ServerRow({required this.server, required this.probe});
+
+  final ServerConnection server;
+  final _ServerProbe? probe;
+
+  @override
+  Widget build(BuildContext context) {
+    final status = probe?.status ?? _ServerStatus.checking;
+    final version = (probe?.version ?? '').trim();
+    final storage = probe?.storage ?? server.storage;
+    final storageLabel = storage == 'installed'
+        ? '安装版'
+        : storage == 'portable'
+            ? '便携版'
+            : '—';
+    final reachable = status == _ServerStatus.online ||
+        status == _ServerStatus.unauthorized;
+    final versionLabel = reachable && version.isNotEmpty ? version : '—';
+    final dotColor = switch (status) {
+      _ServerStatus.online => PavlColors.success,
+      _ServerStatus.unauthorized => PavlColors.danger,
+      _ServerStatus.checking || _ServerStatus.offline => PavlColors.tertiary,
+    };
+    final dotTip = switch (status) {
+      _ServerStatus.online => '在线，配对有效',
+      _ServerStatus.unauthorized => '在线，但配对已失效，需要重新配对',
+      _ServerStatus.checking => '正在检测…',
+      _ServerStatus.offline => '离线',
+    };
+    final metaStyle = PavlText.callout.copyWith(color: PavlColors.textDim);
+    return PavlCard(
+      margin: const EdgeInsets.only(bottom: 10),
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+      child: Row(
+        children: [
+          Tooltip(
+            message: dotTip,
+            child: Container(
+              key: ValueKey('server-dot-${server.serverId}'),
+              width: 10,
+              height: 10,
+              decoration: BoxDecoration(
+                color: dotColor,
+                shape: BoxShape.circle,
+              ),
+            ),
+          ),
+          const SizedBox(width: 14),
+          Expanded(
+            flex: 3,
+            child: Text(
+              server.name.isEmpty ? '未命名服务器' : server.name,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: PavlText.title2.copyWith(color: PavlColors.text),
+            ),
+          ),
+          const SizedBox(width: 18),
+          Expanded(
+            flex: 4,
+            child: Text(
+              '${server.host}:${server.port}',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: metaStyle,
+            ),
+          ),
+          const SizedBox(width: 14),
+          Text(storageLabel, style: metaStyle),
+          const SizedBox(width: 16),
+          Text(versionLabel, style: metaStyle),
+        ],
       ),
     );
   }

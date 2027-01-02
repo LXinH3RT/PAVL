@@ -353,22 +353,19 @@ class _HomeScreenState extends State<HomeScreen> {
       padding: kPavlPagePadding,
       children: [
         PavlCard(
-          child: Padding(
-            padding: const EdgeInsets.symmetric(vertical: 5),
-            child: Column(
-              children: [
-                for (var i = 0; i < rows.length; i++) ...[
-                  if (i > 0)
-                    const Divider(
-                      height: 1,
-                      thickness: 0.6,
-                      indent: 52,
-                      color: PavlColors.separator,
-                    ),
-                  rows[i],
-                ],
+          child: Column(
+            children: [
+              for (var i = 0; i < rows.length; i++) ...[
+                if (i > 0)
+                  const Divider(
+                    height: 1,
+                    thickness: 0.6,
+                    indent: 52,
+                    color: PavlColors.separator,
+                  ),
+                rows[i],
               ],
-            ),
+            ],
           ),
         ),
       ],
@@ -448,7 +445,6 @@ class _StreamTile extends StatelessWidget {
       color: Colors.transparent,
       child: InkWell(
         onTap: onPlay,
-        borderRadius: BorderRadius.circular(PavlRadius.small),
         child: Padding(
           padding: const EdgeInsets.fromLTRB(14, 10, 8, 10),
           child: Row(

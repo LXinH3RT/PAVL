@@ -410,7 +410,6 @@ class _BrowseScreenState extends State<BrowseScreen> {
           padding: kPavlPagePadding,
           child: PavlCard(
             child: ListView.separated(
-              padding: const EdgeInsets.symmetric(vertical: 5),
               itemCount: _entries.length,
               separatorBuilder: (_, __) => const Divider(
                 height: 1,

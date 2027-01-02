@@ -36,11 +36,11 @@ class EntryTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final subtitles = entry.subtitles;
+    // 行内不加圆角：高亮要铺满整行，外角由外层 PavlCard 裁剪成卡片圆角。
     return Material(
       color: Colors.transparent,
       child: InkWell(
         onTap: onTap,
-        borderRadius: BorderRadius.circular(PavlRadius.small),
         child: Padding(
           padding: EdgeInsets.symmetric(
             horizontal: 14,

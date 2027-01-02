@@ -55,7 +55,6 @@ class LibraryGroupTile extends StatelessWidget {
       color: Colors.transparent,
       child: InkWell(
         onTap: onTap,
-        borderRadius: BorderRadius.circular(PavlRadius.small),
         child: Padding(
           padding: EdgeInsets.fromLTRB(14, 9, 12, 9),
           child: Row(
@@ -216,7 +215,6 @@ class LibraryTile extends StatelessWidget {
       color: Colors.transparent,
       child: InkWell(
         onTap: onTap,
-        borderRadius: BorderRadius.circular(PavlRadius.small),
         child: Padding(
           padding: EdgeInsets.fromLTRB(indent ? 42 : 14, 9, 12, 9),
           child: Row(
@@ -287,7 +285,6 @@ class LibraryRecentTile extends StatelessWidget {
       color: Colors.transparent,
       child: InkWell(
         onTap: onTap,
-        borderRadius: BorderRadius.circular(PavlRadius.small),
         child: Padding(
           padding: const EdgeInsets.fromLTRB(14, 9, 12, 9),
           child: Row(

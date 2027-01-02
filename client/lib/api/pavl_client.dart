@@ -1001,6 +1001,20 @@ class PavlClient {
   Future<Map<String, Object?>> info() async =>
       _getJson('/api/v1/info', auth: false);
 
+  /// 校验当前令牌是否仍被服务端接受（用于关于页显示配对是否失效）。
+  ///
+  /// 用需要鉴权的 `GET /api/v1/devices` 轻量探测：401 视为令牌失效；
+  /// 网络错误等其它异常原样抛出，由调用方按离线处理。
+  Future<bool> checkAuthorization() async {
+    try {
+      await _getJson('/api/v1/devices');
+      return true;
+    } on PavlApiError catch (error) {
+      if (error.isUnauthorized) return false;
+      rethrow;
+    }
+  }
+
   /// 用 PIN 换一个长期令牌。
   ///
   /// [platform] 必填而不是给默认值：客户端要同时跑在 Windows 与 macOS 上，

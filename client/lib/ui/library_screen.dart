@@ -308,7 +308,6 @@ class _LibraryScreenState extends State<LibraryScreen> {
           child: PavlCard(
             child: ListView.builder(
               controller: _scrollController,
-              padding: const EdgeInsets.symmetric(vertical: 5),
               itemCount: recentCount +
                   (showRecent ? 1 : 0) +
                   rows.length +
